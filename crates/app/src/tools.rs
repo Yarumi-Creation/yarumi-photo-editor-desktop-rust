@@ -9,7 +9,7 @@ use std::sync::Arc;
 use yarumi_develop::Shape as Local;
 use yarumi_document::composite::{flatten, flatten_area};
 use yarumi_document::layer::Source;
-use yarumi_document::paint::{Brush, Mode, Stroke, Symmetry};
+use yarumi_document::paint::{Brush, Mode, Stroke, Symmetry, Warp};
 use yarumi_document::select::{self, Combine};
 use yarumi_document::transform::Mat3;
 use yarumi_document::{
@@ -65,6 +65,7 @@ pub const TOOLS: &[Tool] = &[
     t!("patch" "Patch" "J" "M 2 5 L 7 3 L 9 7 L 4 10 Z M 9 9 L 13 8 L 14 12 L 10 13 Z M 8 7.5 L 10 9" "Select a flaw first, then drag the selection to a clean area."),
     t!("red-eye" "Red eye" "J" "M 1.5 8 Q 8 2 14.5 8 Q 8 14 1.5 8 M 8 6 Q 10 6 10 8 Q 10 10 8 10 Q 6 10 6 8 Q 6 6 8 6" "Paint over the red pupils."),
     t!("smudge" "Smudge" "" "M 3 13 Q 4 9 8 8 L 12 3 Q 14 3 13 5 L 9.5 10 Q 7 13 3 13" "Drags colours along."),
+    t!("warp" "Warp" "" "M 2 4 Q 6 1 8 4 Q 10 7 14 4 M 2 8 Q 6 5 8 8 Q 10 11 14 8 M 2 12 Q 6 9 8 12 Q 10 15 14 12" "Push, grow, shrink or twist the picture under the brush."),
     t!("blur" "Blur" "" "M 8 2 Q 13 8 12.5 10.5 Q 11.5 14 8 14 Q 4.5 14 3.5 10.5 Q 3 8 8 2" "Softens details under the brush."),
     t!("sharpen" "Sharpen" "" "M 8 2 L 13.5 13 L 2.5 13 Z" "Strengthens details under the brush."),
     t!("dodge" "Dodge" "O" "M 9.5 8 Q 9.5 11 6 11 Q 2.5 11 2.5 7.5 Q 2.5 4 6 4 Q 9.5 4 9.5 8 M 9 10 L 14 14" "Lightens."),
@@ -94,6 +95,7 @@ const PAINTING: &[&str] = &[
     "spot-heal",
     "red-eye",
     "smudge",
+    "warp",
     "blur",
     "sharpen",
     "dodge",
@@ -278,6 +280,12 @@ fn start_brush(id: &str) -> Brush {
             hardness: 0.6,
             opacity: 0.7,
             spacing: 0.06,
+            ..b
+        },
+        "warp" => Brush {
+            size: 160.0,
+            hardness: 0.3,
+            spacing: 0.04,
             ..b
         },
         "heal" | "clone" => Brush { hardness: 0.7, ..b },
@@ -469,6 +477,14 @@ pub fn params(a: &App) -> Vec<Param> {
         }
         if ["clone", "heal"].contains(&id) {
             v.push(p::toggle("aligned", "Source moves along", t.on("aligned")));
+        }
+        if id == "warp" {
+            v.push(p::choice(
+                "warp",
+                "",
+                ["Push", "Grow", "Shrink", "Twist"],
+                t.opt("warp") as usize,
+            ));
         }
         if id == "sponge" {
             v.push(p::toggle("desaturate", "Less colour", t.on("desaturate")));
@@ -1852,6 +1868,12 @@ impl App {
                 "spot-heal" => Mode::Paint(self.to_doc([0.55, 0.36, 0.96])),
                 "red-eye" => Mode::RedEye,
                 "smudge" => Mode::Smudge { paint: None },
+                "warp" => Mode::Warp(match self.tool.opt("warp") as u8 {
+                    1 => Warp::Grow,
+                    2 => Warp::Shrink,
+                    3 => Warp::Twist,
+                    _ => Warp::Push,
+                }),
                 "mixer" => Mode::Smudge { paint: Some(fg) },
                 "blur" => Mode::Blur,
                 "sharpen" => Mode::Sharpen,

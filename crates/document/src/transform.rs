@@ -120,7 +120,7 @@ fn cubic(t: f32) -> [f32; 4] {
 }
 
 /// Bicubic sample of premultiplied values at a continuous position (pixel centres at .5); transparent outside.
-fn bicubic(w: i32, h: i32, px: &[Rgba], x: f32, y: f32, hdr: bool) -> Rgba {
+pub(crate) fn bicubic(w: i32, h: i32, px: &[Rgba], x: f32, y: f32, hdr: bool) -> Rgba {
     let (x, y) = (x - 0.5, y - 0.5);
     let (ix, iy) = (x.floor(), y.floor());
     let (kx, ky) = (cubic(x - ix), cubic(y - iy));

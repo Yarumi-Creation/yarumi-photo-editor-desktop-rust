@@ -99,6 +99,16 @@ pub enum Mode {
     Smudge {
         paint: Option<[f32; 3]>,
     },
+    /// Bends the picture under the brush.
+    Warp(Warp),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Warp {
+    Push,
+    Grow,
+    Shrink,
+    Twist,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -139,6 +149,9 @@ pub struct Stroke {
     /// Smudging works on pixels directly because each dab depends on the last.
     live: HashMap<TileCoord, Vec<Rgba>>,
     carry: Vec<Rgba>,
+    /// How far from each pixel its colour is taken when warping, so a stroke resamples the picture only once.
+    field: HashMap<TileCoord, Vec<[f32; 2]>>,
+    at: Option<(f32, f32)>,
     changed: Vec<TileCoord>,
     points: Vec<[f32; 3]>,
     smooth: Option<[f32; 3]>,
@@ -172,6 +185,8 @@ impl Stroke {
             hues: HashMap::new(),
             live: HashMap::new(),
             carry: Vec::new(),
+            field: HashMap::new(),
+            at: None,
             changed: Vec::new(),
             points: Vec::new(),
             smooth: None,
@@ -362,6 +377,12 @@ impl Stroke {
             }
             return;
         }
+        if let Mode::Warp(kind) = self.mode {
+            for d in &dabs {
+                self.bend(d, kind);
+            }
+            return;
+        }
         let mut per_tile: HashMap<TileCoord, Vec<Dab>> = HashMap::new();
         let canvas = self.canvas.offset(-self.offset.0, -self.offset.1);
         for d in &dabs {
@@ -472,6 +493,93 @@ impl Stroke {
         }
     }
 
+    fn bend(&mut self, d: &Dab, kind: Warp) {
+        let (px, py) = self.at.replace((d.x, d.y)).unwrap_or((d.x, d.y));
+        let (mx, my) = (d.x - px, d.y - py);
+        let r = d
+            .bounds()
+            .intersect(&self.canvas.offset(-self.offset.0, -self.offset.1));
+        if r.is_empty() || (kind == Warp::Push && mx == 0.0 && my == 0.0) {
+            return;
+        }
+        let field = |x: i32, y: i32| {
+            let ((tx, ix), (ty, iy)) = (crate::tile::split(x), crate::tile::split(y));
+            self.field.get(&(tx, ty)).map_or([0.0; 2], |t| t[iy * TILE + ix])
+        };
+        let new: Vec<[f32; 2]> = (0..(r.width() * r.height()) as usize)
+            .into_par_iter()
+            .map(|i| {
+                let (x, y) = (r.x0 + i as i32 % r.width(), r.y0 + i as i32 / r.width());
+                let (fx, fy) = (x as f32 + 0.5, y as f32 + 0.5);
+                let sel = self
+                    .selection
+                    .as_ref()
+                    .map_or(1.0, |s| s.get(x + self.offset.0, y + self.offset.1));
+                let k = Self::tip(&self.brush, d, fx, fy) * d.alpha * self.brush.opacity * sel;
+                if k <= 0.0 {
+                    return field(x, y);
+                }
+                let (cx, cy) = (fx - d.x, fy - d.y);
+                let step = match kind {
+                    Warp::Push => [-mx * k, -my * k],
+                    Warp::Grow => [-cx * k * 0.05, -cy * k * 0.05],
+                    Warp::Shrink => [cx * k * 0.05, cy * k * 0.05],
+                    Warp::Twist => {
+                        let (s, c) = (-0.05 * k).sin_cos();
+                        [cx * c - cy * s - cx, cx * s + cy * c - cy]
+                    }
+                };
+                // This step first, then whatever the stroke did before at the place it leads to.
+                let (sx, sy) = (fx + step[0] - 0.5, fy + step[1] - 0.5);
+                let (ix, iy) = (sx.floor(), sy.floor());
+                let (tx, ty) = (sx - ix, sy - iy);
+                let (ix, iy) = (ix as i32, iy as i32);
+                let (a, b) = (field(ix, iy), field(ix + 1, iy));
+                let (c, e) = (field(ix, iy + 1), field(ix + 1, iy + 1));
+                std::array::from_fn(|j| {
+                    let (top, low) = (a[j] + (b[j] - a[j]) * tx, c[j] + (e[j] - c[j]) * tx);
+                    step[j] + top + (low - top) * ty
+                })
+            })
+            .collect();
+        for (i, v) in new.into_iter().enumerate() {
+            let (x, y) = (r.x0 + i as i32 % r.width(), r.y0 + i as i32 / r.width());
+            let ((tx, ix), (ty, iy)) = (crate::tile::split(x), crate::tile::split(y));
+            self.field.entry((tx, ty)).or_insert_with(|| vec![[0.0; 2]; TILE_AREA])[iy * TILE + ix] = v;
+        }
+        for c in r.tiles() {
+            if !self.changed.contains(&c) {
+                self.changed.push(c);
+            }
+        }
+    }
+
+    fn bent(&self, c: TileCoord, field: &[[f32; 2]]) -> Vec<Rgba> {
+        let far = field.iter().flatten().fold(0.0f32, |a, v| a.max(v.abs())).ceil() as i32 + 2;
+        let (ox, oy) = (c.0 * TILE as i32, c.1 * TILE as i32);
+        let here = Rect::new(ox, oy, ox + TILE as i32, oy + TILE as i32);
+        let area = here.grow(far);
+        let src = crate::transform::premultiply(&self.base.to_raster(area));
+        let edge = self.canvas.offset(-self.offset.0, -self.offset.1);
+        let mut px = self.base.tile_f32(c);
+        for (i, p) in px.iter_mut().enumerate().filter(|(i, _)| field[*i] != [0.0; 2]) {
+            // Beyond the picture's edge its border is repeated, so no gaps are pulled in.
+            let x =
+                (ox as f32 + (i % TILE) as f32 + 0.5 + field[i][0]).clamp(edge.x0 as f32 + 0.5, edge.x1 as f32 - 0.5);
+            let y =
+                (oy as f32 + (i / TILE) as f32 + 0.5 + field[i][1]).clamp(edge.y0 as f32 + 0.5, edge.y1 as f32 - 0.5);
+            *p = unpremultiply(crate::transform::bicubic(
+                area.width(),
+                area.height(),
+                &src,
+                x - area.x0 as f32,
+                y - area.y0 as f32,
+                self.depth == Depth::F32,
+            ));
+        }
+        px
+    }
+
     /// Tiles changed since the last call, combined with the original pixels.
     pub fn take(&mut self) -> Vec<(TileCoord, Arc<Tile>)> {
         let changed = std::mem::take(&mut self.changed);
@@ -523,6 +631,9 @@ impl Stroke {
     fn combine(&self, c: TileCoord) -> Vec<Rgba> {
         if let Some(l) = self.live.get(&c) {
             return l.iter().map(|&p| unpremultiply(p)).collect();
+        }
+        if let Some(f) = self.field.get(&c) {
+            return self.bent(c, f);
         }
         let mut px = self.base.tile_f32(c);
         let Some(cover) = self.cover.get(&c) else { return px };
@@ -595,7 +706,7 @@ impl Stroke {
                         p[3] += (a[3] / sum - p[3]) * s;
                     }
                 }
-                Mode::Smudge { .. } => {}
+                Mode::Smudge { .. } | Mode::Warp(_) => {}
             }
         }
         px
@@ -664,6 +775,42 @@ mod tests {
             &[(50.0, 50.0), (90.0, 50.0), (50.0, 50.0), (90.0, 50.0)],
         );
         assert!((m.get(70, 50)[3] - 0.5).abs() < 0.001, "{:?}", m.get(70, 50));
+    }
+
+    #[test]
+    fn warping_moves_edges_and_leaves_the_rest_exact() {
+        let half = TileMap::generate(Depth::U16, Rect::new(0, 0, 600, 400), |x, _| {
+            let v = if x < 300 { 1.0 } else { 0.0 };
+            [v, v, v, 1.0]
+        });
+        let b = Brush {
+            size: 80.0,
+            hardness: 0.5,
+            spacing: 0.05,
+            ..Default::default()
+        };
+        let m = stroke(
+            b.clone(),
+            Mode::Warp(Warp::Push),
+            half.clone(),
+            &[(290.0, 100.0), (320.0, 100.0)],
+        );
+        // The white edge follows the brush, stays sharp and reaches no further than the pointer went.
+        assert!(m.get(312, 100)[0] > 0.95, "{:?}", m.get(312, 100));
+        assert!(m.get(335, 100)[0] < 0.05, "{:?}", m.get(335, 100));
+        assert_eq!(m.get(310, 200), half.get(310, 200));
+        // Pushing inwards from the border leaves no gap.
+        let m = stroke(
+            b.clone(),
+            Mode::Warp(Warp::Push),
+            half.clone(),
+            &[(2.0, 100.0), (60.0, 100.0)],
+        );
+        assert_eq!(m.get(0, 100), [1.0; 4]);
+        // Growing around a point left of the edge moves the edge outwards; shrinking does the opposite.
+        let dots = [90.0, 114.0, 90.0, 114.0, 90.0].map(|y| (285.0, y));
+        assert!(stroke(b.clone(), Mode::Warp(Warp::Grow), half.clone(), &dots).get(301, 102)[0] > 0.9);
+        assert!(stroke(b, Mode::Warp(Warp::Shrink), half, &dots).get(298, 102)[0] < 0.1);
     }
 
     #[test]

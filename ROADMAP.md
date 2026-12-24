@@ -6,7 +6,7 @@ Not promises; the order may change.
 2. Real camera files: check colours per camera model, add lens profiles.
 3. Pen pressure on Linux and macOS, pen tilt.
 4. Reading the monitor profile from the system.
-5. Warp mesh, liquify, combining shapes, text on a path.
+5. Artboards, warp mesh, combining shapes.
 6. PSD import. HEIF, AVIF and JPEG XL, after a decision about codecs and patents.
 7. Developing and filters on the graphics card.
 8. CMYK documents.

@@ -21,10 +21,10 @@ Nobody has used the program for daily work yet.
 | 15 adjustment layers, `.cube` tables included | test, partly window |
 | 21 live filters, 8 layer styles | test, partly window |
 | Brush, pencil, mixer, eraser: tips, jitter, texture, smoothing, symmetry, pen pressure for size and opacity | test, brush in window; pressure is code |
-| Clone, heal, spot removal, patch, red eye, smudge, blur, sharpen, dodge, burn, sponge, fill from surroundings | test; clone, heal, spot removal, patch and smudge in window |
+| Clone, heal, spot removal, patch, red eye, smudge, warp, blur, sharpen, dodge, burn, sponge, fill from surroundings | test; clone, heal, spot removal, patch, smudge and warp in window |
 | Selections: rectangle, ellipse, lassos, wand, quick selection, colour and brightness range, grow, shrink, border, soften, saved ones | test, partly window |
 | Transform, perspective, crop, straighten, resize, canvas size | test, partly window |
-| Text, shapes, paths, SVG in and out | test, partly window |
+| Text (also along a shape), shapes, paths, SVG in and out | test, partly window |
 | Colour, histogram, navigator, info, channels, colour samples, guides, grid, rulers, soft proof | window or code |
 | Export with sizes, profiles, presets and warnings | test, window |
 | Develop: tone, colour, curves, mixer, grading, detail, optics, geometry, crop, local masks, presets, snapshots, copy and paste | test, partly window |
@@ -44,7 +44,7 @@ Nobody has used the program for daily work yet.
 - **Pen pressure** is read on Windows only, and tilt nowhere. No pen was at hand to try it.
 - The monitor's profile is not read from the system; choose it in Settings → Colour. HDR screens show normal range.
 - Developing, filters and merging use the processor only.
-- No warp mesh or liquify, no combining of shapes, no text on a path, no artboards.
+- Warping is a brush (push, grow, shrink, twist), not a mesh. No combining of shapes, no artboards.
 - No PSD, HEIF, AVIF, JPEG XL or PDF; see [FORMAT_SUPPORT.md](docs/FORMAT_SUPPORT.md).
 - No lens profiles; corrections are by hand.
 - Selecting a subject, removing a background, denoising or enlarging with AI needs a model you add. None is included.
