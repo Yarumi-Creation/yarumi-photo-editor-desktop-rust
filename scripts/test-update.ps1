@@ -5,18 +5,22 @@ param([Parameter(Mandatory)][string]$Dir, [Parameter(Mandatory)][string]$Package
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
 
-function Get-Yarumi Photo { Get-Process yarumi-photo -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq (Join-Path $Dir 'yarumi-photo.exe') } }
+function Get-Yarumi { Get-Process yarumi-photo -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq (Join-Path $Dir 'yarumi-photo.exe') } }
 
 function Invoke-Button([string]$name, [int]$seconds) {
     $deadline = (Get-Date).AddSeconds($seconds)
     $what = New-Object Windows.Automation.PropertyCondition ([Windows.Automation.AutomationElement]::NameProperty), $name
     while ((Get-Date) -lt $deadline) {
-        $p = Get-Yarumi Photo
+        $p = Get-Yarumi
         if ($p -and $p.MainWindowHandle -ne 0) {
             $window = [Windows.Automation.AutomationElement]::FromHandle($p.MainWindowHandle)
             $button = $window.FindFirst([Windows.Automation.TreeScope]::Descendants, $what)
             if ($button -and $button.Current.IsEnabled) {
-                $button.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+                $press = $null
+                # Buttons are invoked; tabs and list entries are switched or selected.
+                if ($button.TryGetCurrentPattern([Windows.Automation.InvokePattern]::Pattern, [ref]$press)) { $press.Invoke() }
+                elseif ($button.TryGetCurrentPattern([Windows.Automation.TogglePattern]::Pattern, [ref]$press)) { $press.Toggle() }
+                else { $button.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select() }
                 Write-Host "pressed '$name'"
                 return
             }
@@ -32,7 +36,7 @@ $server = Start-Process python -ArgumentList "`"$PSScriptRoot\fake-release.py`""
 $log = Join-Path ([IO.Path]::GetTempPath()) 'yarumi-photo-update-test.log'
 try {
     $env:YARUMI_REPO_URL = 'http://127.0.0.1:8765'
-    # Yarumi Photo asks once, at startup, so the server must be there first.
+    # The server must be there before the program asks.
     $deadline = (Get-Date).AddSeconds(60)
     while ($true) {
         try { Invoke-WebRequest "$env:YARUMI_REPO_URL/releases/latest" -UseBasicParsing | Out-Null; break }
@@ -46,8 +50,8 @@ try {
     Invoke-Button 'Restart now' 120
     if (-not $old.WaitForExit(30000)) { throw 'Yarumi Photo did not close' }
     $deadline = (Get-Date).AddSeconds(120)
-    while (-not (Get-Yarumi Photo) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 300 }
-    if (-not (Get-Yarumi Photo)) { throw 'Yarumi Photo did not open again' }
+    while (-not (Get-Yarumi) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 300 }
+    if (-not (Get-Yarumi)) { throw 'Yarumi Photo did not open again' }
     if ((Get-Item $marker).LastWriteTimeUtc -le $before) { throw 'the install was not replaced' }
     Write-Host 'Updated and opened again'
 } catch {
@@ -55,6 +59,6 @@ try {
     throw
 } finally {
     Remove-Item Env:YARUMI_REPO_URL
-    Get-Yarumi Photo | Stop-Process -Confirm:$false
+    Get-Yarumi | Stop-Process -Confirm:$false
     Stop-Process -Id $server.Id -Confirm:$false
 }

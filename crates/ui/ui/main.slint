@@ -82,7 +82,7 @@ component DialogBox inherits Rectangle {
         }
         Rectangle {
             width: App.dialog.width;
-            height: min(parent.height - 60px, App.dialog.height + (App.dialog-image.width > 0 ? 340px : 80px) + (App.dialog-error != "" ? 40px : 0px));
+            height: min(parent.height - 60px, App.dialog.height + (App.dialog-image.width > 0 ? 352px : 92px) + (App.dialog-error != "" ? 40px : 0px));
             background: Theme.panel; border-width: 1px; border-color: Theme.accent-dim; border-radius: 6px; clip: true;
             accessible-role: groupbox;
             accessible-label: App.dialog.title;

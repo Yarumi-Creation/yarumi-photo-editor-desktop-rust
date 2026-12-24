@@ -246,18 +246,18 @@ export component EditWorkspace inherits VerticalLayout {
                     }
                 }
                 Panel {
-                    vertical-stretch: 2;
+                    vertical-stretch: 3;
                     min-height: 120px;
-                    preferred-height: 200px;
+                    preferred-height: 310px;
                     VerticalLayout {
                         PanelTabs { titles: [App.properties-title == "" ? "Properties" : App.properties-title]; }
                         ParamList { vertical-stretch: 1; scope: "prop"; params: App.properties; }
                     }
                 }
                 Panel {
-                    vertical-stretch: 3;
+                    vertical-stretch: 2;
                     min-height: 170px;
-                    preferred-height: 260px;
+                    preferred-height: 210px;
                     VerticalLayout {
                         low := PanelTabs { titles: ["Layers", "Channels", "History", "Snapshots"]; }
                         if low.current == 0: LayersPanel { vertical-stretch: 1; }

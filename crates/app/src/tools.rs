@@ -1116,6 +1116,12 @@ impl App {
             Drag::Move { .. } => self.drag_move(p, shift),
             Drag::Frame { handle, from, quad } => {
                 let (h, from, quad) = (*handle, *from, *quad);
+                // Moving by whole pixels keeps the picture sharp.
+                let p = if h == 8 {
+                    (from.0 + (p.0 - from.0).round(), from.1 + (p.1 - from.1).round())
+                } else {
+                    p
+                };
                 let ratio = self.ratio();
                 let perspective = self.tool.on("perspective");
                 let Some(f) = &mut self.tool.frame else { return };
