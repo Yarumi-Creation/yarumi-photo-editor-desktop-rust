@@ -185,6 +185,10 @@ pub struct App {
     pub updater: Option<std::process::ChildStdin>,
     /// Running time, for recovery copies.
     pub minutes: u32,
+    /// How hard the pen presses; 1 for a mouse.
+    pub pressure: f32,
+    /// Files dropped on the window; they arrive one by one.
+    pub dropped: Vec<PathBuf>,
     pub files: files::State,
     pub dialog: Option<Dialog>,
     pub open_groups: HashSet<String>,
@@ -236,6 +240,8 @@ impl App {
             models: Vec::new(),
             updater: None,
             minutes: 0,
+            pressure: 1.0,
+            dropped: Vec::new(),
             files: Default::default(),
             dialog: None,
             open_groups: ["Basic", "Effects", "Text", "Shape", "Adjustment", "Mask"]

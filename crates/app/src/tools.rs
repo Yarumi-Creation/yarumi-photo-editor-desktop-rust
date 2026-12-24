@@ -748,6 +748,12 @@ impl App {
                 pc("opacity_jitter", "Vary opacity", b.opacity_jitter),
                 pc("hue_jitter", "Vary hue", b.hue_jitter),
                 pc("texture", "Texture", b.texture),
+                p::toggle("pressure_size", "Pen pressure changes the size", b.pressure_size),
+                p::toggle(
+                    "pressure_opacity",
+                    "Pen pressure changes the opacity",
+                    b.pressure_opacity,
+                ),
             ]
         };
         let read = |b: &Brush, v: &p::Values| Brush {
@@ -762,6 +768,8 @@ impl App {
             opacity_jitter: v.num("opacity_jitter") / 100.0,
             hue_jitter: v.num("hue_jitter") / 100.0,
             texture: v.num("texture") / 100.0,
+            pressure_size: v.on("pressure_size"),
+            pressure_opacity: v.on("pressure_opacity"),
             ..b.clone()
         };
         let mut presets: Vec<(String, Brush)> = ready_brushes();
@@ -1077,7 +1085,7 @@ impl App {
                 self.dirty.canvas = true;
             }
             Drag::Paint(pt) => {
-                pt.stroke.add(p.0 as f32, p.1 as f32, 1.0);
+                pt.stroke.add(p.0 as f32, p.1 as f32, self.pressure);
                 self.show_stroke();
             }
             Drag::Span { from, to } => {
@@ -1869,9 +1877,9 @@ impl App {
         };
         let mut pt = Painting { stroke, target };
         if line && let Some(l) = self.tool.last {
-            pt.stroke.add(l.0 as f32, l.1 as f32, 1.0);
+            pt.stroke.add(l.0 as f32, l.1 as f32, self.pressure);
         }
-        pt.stroke.add(p.0 as f32, p.1 as f32, 1.0);
+        pt.stroke.add(p.0 as f32, p.1 as f32, self.pressure);
         self.tool.drag = Drag::Paint(Box::new(pt));
         self.show_stroke();
     }

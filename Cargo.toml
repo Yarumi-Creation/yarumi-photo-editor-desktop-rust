@@ -50,7 +50,7 @@ tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 # Slint 1.19 shares textures with wgpu 29/30 only (feature unstable-wgpu-30); keep wgpu on 30.
 wgpu = "30.0.2"
 pollster = "0.4"
-slint = { version = "=1.19.1", features = ["unstable-wgpu-30", "renderer-femtovg-wgpu", "raw-window-handle-06"] }
+slint = { version = "=1.19.1", features = ["unstable-wgpu-30", "renderer-femtovg-wgpu", "raw-window-handle-06", "unstable-winit-030"] }
 slint-build = "=1.19.1"
 
 [workspace.lints.rust]

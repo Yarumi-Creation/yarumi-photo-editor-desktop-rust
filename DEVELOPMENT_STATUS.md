@@ -20,7 +20,7 @@ Nobody has used the program for daily work yet.
 | Layers, groups, masks, clipping, 19 blend modes, opacity, locking, alignment | test, partly window |
 | 15 adjustment layers, `.cube` tables included | test, partly window |
 | 21 live filters, 8 layer styles | test, partly window |
-| Brush, pencil, mixer, eraser: tips, jitter, texture, smoothing, symmetry | test, brush in window |
+| Brush, pencil, mixer, eraser: tips, jitter, texture, smoothing, symmetry, pen pressure for size and opacity | test, brush in window; pressure is code |
 | Clone, heal, spot removal, patch, red eye, smudge, blur, sharpen, dodge, burn, sponge, fill from surroundings | test, partly window |
 | Selections: rectangle, ellipse, lassos, wand, quick selection, colour and brightness range, grow, shrink, border, soften, saved ones | test, partly window |
 | Transform, perspective, crop, straighten, resize, canvas size | test, partly window |
@@ -34,14 +34,14 @@ Nobody has used the program for daily work yet.
 | HDR, panorama, focus stack, average | test; HDR and panorama in window |
 | Plugins in a sandbox | test |
 | AI models as ONNX files | test with a tiny network; no real model was tried |
+| Dropping files and folders on the window (not on Wayland) | code |
 | Command search, own shortcuts, themes, text size, settings | window |
 | Software drawing without a graphics card | test (same result as the card), window |
 | Installer, uninstaller, packages, updater | CI, see below |
 
 ## Limits you will meet
 
-- **Pen pressure and tilt** are not read: the window toolkit does not report them.
-- Files cannot be dropped onto the window.
+- **Pen pressure** is read on Windows only, and tilt nowhere. No pen was at hand to try it.
 - The monitor's profile is not read from the system; choose it in Settings → Colour. HDR screens show normal range.
 - Developing, filters and merging use the processor only.
 - No warp mesh or liquify, no combining of shapes, no text on a path, no artboards.

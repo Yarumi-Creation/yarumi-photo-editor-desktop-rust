@@ -1259,6 +1259,40 @@ impl App {
         });
     }
 
+    /// Files and folders dropped on the window: added to the converter or the library, or opened.
+    pub fn drop_files(&mut self) {
+        let files = std::mem::take(&mut self.dropped);
+        let place = self.global(|g| (!g.get_dialog_open()).then(|| g.get_workspace().to_string()));
+        match place.flatten().as_deref() {
+            None => {}
+            Some("convert") => self.job(
+                "Looking for pictures",
+                move |_| {
+                    let all = files.into_iter().flat_map(|f| match f.is_dir() {
+                        true => yarumi_library::find_photos(&f, true),
+                        false => vec![f],
+                    });
+                    Ok(all.map(|f| (f, None)).collect())
+                },
+                |a, f| a.convert_list(f),
+            ),
+            Some(w) if w == "library" || files.iter().any(|f| f.is_dir()) => {
+                self.set_workspace("library");
+                self.import(
+                    files,
+                    Plan {
+                        deep: true,
+                        skip: true,
+                        words: Vec::new(),
+                        preset: None,
+                        copy: None,
+                    },
+                );
+            }
+            Some(w) => self.open_paths(files, w == "develop"),
+        }
+    }
+
     fn import(&mut self, from: Vec<PathBuf>, plan: Plan) {
         let source = from
             .first()

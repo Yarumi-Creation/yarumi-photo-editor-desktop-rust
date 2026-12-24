@@ -20,6 +20,7 @@ mod tools;
 mod update;
 
 use slint::ComponentHandle;
+use slint::winit_030::{EventResult, WinitWindowAccessor, winit::event::WindowEvent};
 use state::{App, with};
 use std::path::PathBuf;
 use std::time::Duration;
@@ -173,6 +174,20 @@ fn connect(ui: &MainWindow) {
             a.page_search = t.trim().into();
             a.dirty.panels = true;
         })
+    });
+    ui.window().on_winit_window_event(|_, e| {
+        match e {
+            WindowEvent::Touch(t) => with(|a| a.pressure = t.force.map_or(1.0, |f| f.normalized() as f32)),
+            WindowEvent::CursorMoved { .. } => with(|a| a.pressure = 1.0),
+            WindowEvent::DroppedFile(f) => with(|a| {
+                if a.dropped.is_empty() {
+                    slint::Timer::single_shot(Duration::from_millis(50), || with(|a| a.drop_files()));
+                }
+                a.dropped.push(f.clone());
+            }),
+            _ => {}
+        }
+        EventResult::Propagate
     });
     ui.window().on_close_requested(|| {
         // Asked outside this callback: questions about unsaved work need the window.
