@@ -810,7 +810,10 @@ fn properties(a: &App) -> (String, Vec<Param>) {
                 b.y0
             )));
         }
-        LayerKind::Group(c) => v.push(p::note(&format!("{} layers", c.len()))),
+        LayerKind::Group(c) => v.push(p::note(&match c.len() {
+            1 => "1 layer".to_string(),
+            n => format!("{n} layers"),
+        })),
     }
     if let Some(m) = &l.mask {
         v.push(p::title("Mask"));

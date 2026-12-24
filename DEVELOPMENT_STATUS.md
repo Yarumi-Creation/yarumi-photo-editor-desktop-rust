@@ -14,7 +14,7 @@ Nobody has used the program for daily work yet.
 | --- | --- |
 | New, open, save, save as, several documents, close with unsaved changes, recent files | window |
 | Project file: only changed tiles written, damage found, newer versions refused | test, window |
-| Autosave every few minutes, and an offer to restore after a crash | code |
+| Autosave every few minutes, and an offer to restore after a crash | window |
 | 8, 16 and 32 bit documents, converting between them | test |
 | Undo and redo of everything, history panel, snapshots | test, window |
 | Layers, groups, masks, clipping, 19 blend modes, opacity, locking, alignment | test, partly window |
@@ -28,10 +28,10 @@ Nobody has used the program for daily work yet.
 | Colour, histogram, navigator, info, channels, colour samples, guides, grid, rulers, soft proof | window or code |
 | Export with sizes, profiles, presets and warnings | test, window |
 | Develop: tone, colour, curves, mixer, grading, detail, optics, geometry, crop, local masks, presets, snapshots, copy and paste | test, partly window |
-| RAW decoding | code: no real camera file was tried |
+| RAW decoding | test with a generated DNG; no real camera file was tried |
 | Library: import, ratings, flags, labels, keywords, search, albums, duplicates, similar photos, sidecars, missing files, backup | test, partly window |
 | Converter: many files, presets, names, retry | window |
-| HDR, panorama, focus stack, average | test; panorama in window |
+| HDR, panorama, focus stack, average | test; HDR and panorama in window |
 | Plugins in a sandbox | test |
 | AI models as ONNX files | test with a tiny network; no real model was tried |
 | Command search, own shortcuts, themes, text size, settings | window |
