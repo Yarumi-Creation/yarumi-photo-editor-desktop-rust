@@ -590,7 +590,7 @@ pub fn render(photo: &Photo, s: &Settings, out: Output, stop: &AtomicBool) -> Op
     // Effects, then the output colour space.
     let (vg, vm) = (v("vignette") / 100.0, v("vignette_mid") / 100.0);
     let (grain, size) = (v("grain") / 100.0 * 0.12, (v("grain_size") * scale).max(0.5));
-    let m = out.from_srgb();
+    let m = out.matrix();
     let mut r = Raster::new(w as u32, h as u32);
     r.data.par_iter_mut().zip(&px).enumerate().for_each(|(i, (o, p))| {
         let mut c = *p;

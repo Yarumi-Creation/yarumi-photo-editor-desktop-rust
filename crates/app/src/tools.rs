@@ -43,7 +43,7 @@ macro_rules! t {
 
 pub const TOOLS: &[Tool] = &[
     t!("move" "Move" "V" "M 8 1.5 L 8 14.5 M 1.5 8 L 14.5 8 M 6 3.5 L 8 1.5 L 10 3.5 M 6 12.5 L 8 14.5 L 10 12.5 M 3.5 6 L 1.5 8 L 3.5 10 M 12.5 6 L 14.5 8 L 12.5 10" "Drag to move the selected layers. Arrow keys move by one pixel, with Shift by ten."),
-    t!("transform" "Transform" "T" "M 3 3 L 13 3 L 13 13 L 3 13 Z M 1.5 1.5 L 4.5 1.5 L 4.5 4.5 L 1.5 4.5 Z M 11.5 11.5 L 14.5 11.5 L 14.5 14.5 L 11.5 14.5 Z" "Drag corners to scale, outside to rotate, Ctrl+corner to distort. Enter applies, Esc cancels."),
+    t!("transform" "Transform" "" "M 3 3 L 13 3 L 13 13 L 3 13 Z M 1.5 1.5 L 4.5 1.5 L 4.5 4.5 L 1.5 4.5 Z M 11.5 11.5 L 14.5 11.5 L 14.5 14.5 L 11.5 14.5 Z" "Drag corners to scale, outside to rotate, Ctrl+corner to distort. Enter applies, Esc cancels."),
     t!("crop" "Crop" "C" "M 4 1 L 4 12 L 15 12 M 1 4 L 12 4 L 12 15" "Drag the frame, then press Enter. Esc cancels."),
     t!("straighten" "Straighten" "" "M 1.5 11 L 14.5 5 M 1.5 13.5 L 14.5 13.5" "Drag along something that should be level or upright."),
     t!("rect-select" "Rectangular selection" "M" "M 2 3 L 5 3 M 7 3 L 10 3 M 12 3 L 14 3 L 14 5 M 14 7 L 14 10 M 14 12 L 14 13 L 11 13 M 9 13 L 6 13 M 4 13 L 2 13 L 2 11 M 2 9 L 2 6" "Shift adds, Alt subtracts; Shift while dragging keeps it square."),
@@ -840,6 +840,7 @@ impl App {
 
     // ---- Pointer ----------------------------------------------------------------------------------------------
 
+    #[allow(clippy::too_many_arguments)] // one per value of the window event
     pub fn pointer(&mut self, kind: &str, button: &str, x: f32, y: f32, shift: bool, ctrl: bool, alt: bool) {
         let s = (x as f64, y as f64);
         self.dirty.overlay = true;
@@ -900,7 +901,7 @@ impl App {
                 (self.tool.clone_from, self.tool.clone_off) = (Some(p), None);
                 self.say("Source set");
             } else if let Some(c) = self.color_at(p, 1) {
-                self.set_fg(self.from_doc([c[0], c[1], c[2]]));
+                self.set_fg(self.doc_to_screen([c[0], c[1], c[2]]));
             }
             return;
         }
@@ -1016,7 +1017,7 @@ impl App {
             "eyedropper" => {
                 let n = [1, 3, 5, 11][(self.tool.opt("pick-size") as usize).min(3)];
                 if let Some(c) = self.color_at(p, n) {
-                    let c = self.from_doc([c[0], c[1], c[2]]);
+                    let c = self.doc_to_screen([c[0], c[1], c[2]]);
                     if alt {
                         self.bg = c
                     } else {
@@ -1267,6 +1268,7 @@ impl App {
         let _ = shift;
     }
 
+    #[allow(clippy::too_many_arguments)] // one per value of the window event
     pub fn wheel(&mut self, x: f32, y: f32, dx: f32, dy: f32, shift: bool, ctrl: bool, alt: bool) {
         let scale = self.scale;
         self.dirty.overlay = true;
@@ -2353,7 +2355,7 @@ impl App {
         let q = g.to_source(p.0, p.1);
         Some([(q.0 / g.src.0) as f32, (q.1 / g.src.1) as f32])
     }
-    fn from_photo(&self, p: [f32; 2]) -> Option<P> {
+    fn photo_to_canvas(&self, p: [f32; 2]) -> Option<P> {
         let g = self.photo_geometry()?;
         Some(g.to_output(p[0] as f64 * g.src.0, p[1] as f64 * g.src.1))
     }
@@ -2414,7 +2416,7 @@ impl App {
             }
             _ => Vec::new(),
         };
-        v.into_iter().filter_map(|p| self.from_photo(p)).collect()
+        v.into_iter().filter_map(|p| self.photo_to_canvas(p)).collect()
     }
     fn local_handle(&self, p: P) -> Option<Drag> {
         if !self.tool.id.starts_with("local-") {
@@ -2762,7 +2764,7 @@ impl App {
             let _ = write!(t, "{name}  x {}  y {}", p.0.floor(), p.1.floor());
             match self.color_at(p, 1) {
                 Some(c) if c[3] > 0.0 => {
-                    let s = self.from_doc([c[0], c[1], c[2]]);
+                    let s = self.doc_to_screen([c[0], c[1], c[2]]);
                     let h = p::to_hsv(s);
                     let b = s.map(|v| (v * 255.0).round());
                     let _ = writeln!(

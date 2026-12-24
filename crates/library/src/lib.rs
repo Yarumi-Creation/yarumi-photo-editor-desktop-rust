@@ -535,7 +535,8 @@ impl Library {
             "SELECT a.id, a.name, a.parent, a.smart, (SELECT count(*) FROM album_photos x WHERE x.album = a.id) \
              FROM albums a ORDER BY a.name COLLATE NOCASE",
         )?;
-        let rows: Vec<(i64, String, Option<i64>, Option<String>, i64)> = q
+        type Row = (i64, String, Option<i64>, Option<String>, i64);
+        let rows: Vec<Row> = q
             .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))?
             .collect::<rusqlite::Result<_>>()?;
         rows.into_iter()

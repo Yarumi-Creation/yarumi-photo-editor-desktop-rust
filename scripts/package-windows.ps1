@@ -27,6 +27,8 @@ New-Item -ItemType Directory -Force $out | Out-Null
 Copy-Item (Join-Path $root 'target\release\yarumi-photo.exe') $out
 Copy-Item (Join-Path $root 'target\release\yarumi-photo-uninstall.exe') $out
 Copy-Item (Join-Path $root 'target\release\yarumi-photo-install.exe') $out
+python (Join-Path $root 'scripts/licenses.py')
+if ($LASTEXITCODE) { throw 'the licence list failed' }
 foreach ($f in 'README.md', 'CHANGELOG.md', 'THIRD_PARTY_NOTICES.md', 'THIRD_PARTY_LICENSES.html') { Copy-Item (Join-Path $root $f) $out }
 $version | Set-Content -Encoding ascii (Join-Path $out 'version.txt')
 

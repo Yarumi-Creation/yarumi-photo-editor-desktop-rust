@@ -20,11 +20,13 @@ use yarumi_formats::{ExportOptions, FORMATS};
 use yarumi_project::EXTENSION;
 use yarumi_ui::RecentRow;
 
+type Clip = (Vec<u8>, Raster, ColorSpace, (i32, i32));
+
 #[derive(Default)]
 pub struct State {
     pub last_selection: Option<Plane>,
     /// What the system clipboard got from us, and the same pixels at full depth.
-    clip: Option<(Vec<u8>, Raster, ColorSpace, (i32, i32))>,
+    clip: Option<Clip>,
     board: Option<arboard::Clipboard>,
     export: Option<ExportOptions>,
     again: Option<(PathBuf, ExportOptions)>,
@@ -975,8 +977,10 @@ impl App {
             (Ok(i), _) => {
                 let data = i
                     .bytes
-                    .chunks_exact(4)
-                    .map(|p| [p[0], p[1], p[2], p[3]].map(|v| v as f32 / 255.0))
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .map(|p| p.map(|v| v as f32 / 255.0))
                     .collect();
                 (
                     Raster {
@@ -1342,8 +1346,8 @@ fn recent_thumb(f: &Path) -> Option<(u32, u32, Vec<u8>)> {
 
 /// Systems change the colour of transparent pixels and some drop transparency, so only opaque ones count.
 fn same_picture(own: &[u8], got: &[u8]) -> bool {
-    let near = |(a, b): (&[u8], &[u8])| a[3] < 255 || (0..3).all(|i| a[i].abs_diff(b[i]) <= 1);
-    own.len() == got.len() && own.chunks_exact(4).zip(got.chunks_exact(4)).all(near)
+    let near = |(a, b): (&[u8; 4], &[u8; 4])| a[3] < 255 || (0..3).all(|i| a[i].abs_diff(b[i]) <= 1);
+    own.len() == got.len() && own.as_chunks().0.iter().zip(got.as_chunks().0).all(near)
 }
 pub fn same_file(a: &Path, b: &Path) -> bool {
     a == b || matches!((a.canonicalize(), b.canonicalize()), (Ok(a), Ok(b)) if a == b)

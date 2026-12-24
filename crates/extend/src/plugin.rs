@@ -164,8 +164,8 @@ pub fn run(code: &[u8], r: &Raster, params: &[f32], w: &dyn Watch) -> Result<Ras
         memory
             .read(&store, at as u32 as usize + y * row * 16, &mut line)
             .map_err(outside)?;
-        for (p, b) in px.iter_mut().flatten().zip(line.chunks_exact(4)) {
-            let v = f32::from_le_bytes([b[0], b[1], b[2], b[3]]);
+        for (p, b) in px.iter_mut().flatten().zip(line.as_chunks::<4>().0) {
+            let v = f32::from_le_bytes(*b);
             // Not-a-number would spread through everything drawn on top.
             *p = if v.is_finite() { v } else { 0.0 };
         }

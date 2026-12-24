@@ -529,7 +529,12 @@ impl App {
     }
 
     pub fn search(&mut self, text: &str) {
-        let words: Vec<String> = text.to_lowercase().split_whitespace().map(String::from).collect();
+        let words: Vec<String> = text
+            .replace("...", "…")
+            .to_lowercase()
+            .split_whitespace()
+            .map(String::from)
+            .collect();
         let fits = |label: &str, menu: &str| {
             let l = format!("{label} {menu}").to_lowercase();
             words.iter().all(|w| l.contains(w))

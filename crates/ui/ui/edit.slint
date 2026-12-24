@@ -2,7 +2,7 @@ import { ListView, ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Icons } from "icons.slint";
 import { App, LayerRow, Param } from "app.slint";
-import { Hint, IconButton, TextButton, Panel, PanelTabs, Field, Picker, KeyActivation } from "widgets.slint";
+import { Focus, Hint, IconButton, TextButton, Panel, PanelTabs, Field, Picker, KeyActivation } from "widgets.slint";
 import { ParamList, ParamBar, ParamLine } from "params.slint";
 import { Canvas } from "canvas.slint";
 import { SideList } from "side.slint";
@@ -115,7 +115,7 @@ component LayerLine inherits Rectangle {
             text: l.name; color: Theme.text; font-size: Theme.fs; single-line: true; vertical-alignment: center; selection-background-color: Theme.accent;
             accessible-role: text-input; accessible-label: "Layer name";
             init => { self.focus(); self.select-all(); }
-            accepted => { App.layer-name(l.id, self.text); name-edit.editing = false; }
+            accepted => { App.layer-name(l.id, self.text); name-edit.editing = false; Focus.returned += 1; }
             changed has-focus => { if !self.has-focus { name-edit.editing = false; } }
         }
     }

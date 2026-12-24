@@ -160,7 +160,7 @@ export component ParamLine inherits VerticalLayout {
         height: 22px;
         spacing: 6px;
         if p.label != "": Text { width: root.label-width; text: p.label; color: Theme.text-dim; font-size: Theme.fs; vertical-alignment: center; overflow: elide; }
-        Field { horizontal-stretch: 1; label: p.label; text: p.text; placeholder: p.options.length > 0 ? p.options[0] : ""; live: p.kind == "search"; enabled: p.enabled; accepted(t) => { App.param(root.scope, p.id, t.to-float(), t, true); } }
+        Field { horizontal-stretch: 1; label: p.label != "" || p.options.length == 0 ? p.label : p.options[0]; text: p.text; placeholder: p.options.length > 0 ? p.options[0] : ""; live: p.kind == "search"; enabled: p.enabled; accepted(t) => { App.param(root.scope, p.id, t.to-float(), t, true); } }
     }
     if p.kind == "multiline": Rectangle {
         height: 84px; border-radius: 3px; border-width: 1px; border-color: ml.has-focus ? Theme.accent : Theme.border; background: Theme.bg; clip: true;
@@ -234,7 +234,7 @@ export component ParamBar inherits Rectangle {
             for p in root.params: VerticalLayout {
                 alignment: center;
                 ParamLine {
-                    width: p.kind == "slider" ? 190px : p.kind == "choice" ? 150px : p.kind == "color" ? 90px : p.kind == "text" || p.kind == "number" ? 110px : p.kind == "note" ? 420px : self.preferred-width;
+                    width: p.kind == "slider" ? 190px : p.kind == "choice" ? (p.label == "" ? 120px : 150px) : p.kind == "search" ? 230px : p.kind == "color" ? 90px : p.kind == "text" || p.kind == "number" ? 110px : p.kind == "note" ? 420px : self.preferred-width;
                     label-width: p.kind == "slider" ? 62px : 52px;
                     scope: root.scope; p: p;
                 }

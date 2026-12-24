@@ -36,6 +36,7 @@ for l in libxkbcommon.so.0 libxkbcommon-x11.so.0 libxcb-xkb.so.1; do
     install -m644 "$src" "$out/lib/$l"
     patchelf --set-rpath '$ORIGIN' "$out/lib/$l"
 done
+python3 "$root/scripts/licenses.py"
 cp "$root"/{README.md,CHANGELOG.md,THIRD_PARTY_NOTICES.md,THIRD_PARTY_LICENSES.html} "$out/share/doc/yarumi-photo/"
 cp "$root/packaging/linux/$id.desktop" "$out/share/applications/"
 cp "$root/packaging/linux/$id.metainfo.xml" "$out/share/metainfo/"

@@ -59,6 +59,8 @@ unsafe_code = "deny"
 
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }
+# Matrix code reads better with indices.
+needless_range_loop = "allow"
 
 [profile.dev]
 debug = "line-tables-only"

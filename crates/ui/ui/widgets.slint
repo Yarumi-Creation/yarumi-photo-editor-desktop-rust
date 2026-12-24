@@ -5,6 +5,9 @@ import { App } from "app.slint";
 // Status-bar hint for the control under the pointer.
 export global Hint { in-out property <string> text; }
 
+// A text field that is done with the keyboard adds one; shortcuts work again then.
+export global Focus { in-out property <int> returned; }
+
 // Tab reaches the mouse-drawn controls, Space and Enter activate them; other keys go on to the shortcut handler.
 export component KeyActivation inherits FocusScope {
     callback activated;
@@ -155,9 +158,9 @@ export component Field inherits Rectangle {
         accessible-label: root.label;
         accessible-value: self.text;
         edited => { if root.live { root.accepted(self.text); } }
-        accepted => { root.accepted(self.text); self.clear-focus(); }
+        accepted => { root.accepted(self.text); self.clear-focus(); Focus.returned += 1; }
         key-pressed(e) => {
-            if e.text == Key.Escape { self.text = root.text; self.clear-focus(); return accept; }
+            if e.text == Key.Escape { self.text = root.text; self.clear-focus(); Focus.returned += 1; return accept; }
             reject
         }
         changed has-focus => {

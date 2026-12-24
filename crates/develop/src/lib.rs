@@ -29,7 +29,7 @@ impl Output {
             Output::AdobeRgb => Named::AdobeRgb.space().unwrap_or_default(),
         }
     }
-    fn from_srgb(self) -> Option<[[f32; 3]; 3]> {
+    fn matrix(self) -> Option<[[f32; 3]; 3]> {
         match self {
             Output::Srgb => None,
             Output::DisplayP3 => Some([

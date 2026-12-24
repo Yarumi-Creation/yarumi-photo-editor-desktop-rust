@@ -1,0 +1,9 @@
+# Changes
+
+## 0.1.0 (not released)
+
+The first version: Image Studio, Develop, Library, Convert, merging, plugins, AI models you add yourself, installers and packages for
+Windows, Linux and macOS.
+
+[DEVELOPMENT_STATUS.md](https://github.com/Yarumi-Creation/yarumi-photo-editor-desktop-rust/blob/main/DEVELOPMENT_STATUS.md) lists what works
+and what does not.

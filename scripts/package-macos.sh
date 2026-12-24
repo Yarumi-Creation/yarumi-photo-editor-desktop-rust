@@ -18,6 +18,7 @@ rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 bin="$app/Contents/MacOS/yarumi-photo"
 cp "$root/target/release/yarumi-photo" "$bin"
+python3 "$root/scripts/licenses.py"
 cp "$root"/{README.md,CHANGELOG.md,THIRD_PARTY_NOTICES.md,THIRD_PARTY_LICENSES.html} "$app/Contents/Resources/"
 
 set_dir="$(mktemp -d)/yarumi-photo.iconset"

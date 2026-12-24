@@ -59,6 +59,7 @@ pub fn open_photo(cache: &Cache, path: &Path) -> Result<Arc<Opened>, String> {
     Ok(o)
 }
 
+#[derive(Default)]
 pub struct State {
     pub cache: Cache,
     pub local: usize,
@@ -68,19 +69,6 @@ pub struct State {
     pub presets: Vec<Preset>,
     /// What the full render last could not do, so it is said once.
     pub complained: Option<(u64, String)>,
-}
-impl Default for State {
-    fn default() -> Self {
-        Self {
-            cache: Default::default(),
-            local: 0,
-            show_mask: false,
-            before: None,
-            copied: None,
-            presets: Vec::new(),
-            complained: None,
-        }
-    }
 }
 
 /// A photo layer's document: 16 bits in the chosen space, sized by the photo's crop.
@@ -110,13 +98,10 @@ pub fn photo_document(o: &Opened, path: &Path, settings: Settings, space: Output
     d
 }
 
+type Fresh = (TileMap, Option<(u32, u32)>);
+
 /// Fresh pixels for a derived layer, and the size of an uncropped photo result.
-pub fn render_layer(
-    doc: &Document,
-    l: &Layer,
-    cache: &Cache,
-    stop: &AtomicBool,
-) -> Result<Option<(TileMap, Option<(u32, u32)>)>, String> {
+pub fn render_layer(doc: &Document, l: &Layer, cache: &Cache, stop: &AtomicBool) -> Result<Option<Fresh>, String> {
     let LayerKind::Derived { source, .. } = &l.kind else {
         return Ok(None);
     };

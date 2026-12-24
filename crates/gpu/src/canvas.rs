@@ -846,7 +846,7 @@ impl GpuCanvas {
                 let first = (at.0.div_euclid(T), at.1.div_euclid(T));
                 p.src_at = [at.0.rem_euclid(T), at.1.rem_euclid(T)];
                 p.origin = [at.0, at.1];
-                let used = |i: usize| (i % 2 == 0 || p.src_at[0] > 0) && (i / 2 == 0 || p.src_at[1] > 0);
+                let used = |i: usize| (i.is_multiple_of(2) || p.src_at[0] > 0) && (i / 2 == 0 || p.src_at[1] > 0);
                 let near = |i: usize| (first.0 + (i % 2) as i32, first.1 + (i / 2) as i32);
                 let mut views: [wgpu::TextureView; 9] = std::array::from_fn(|_| clear.clone());
                 let mut table = self.no_table.clone();

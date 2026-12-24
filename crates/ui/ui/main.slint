@@ -2,7 +2,7 @@ import { ListView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Icons } from "icons.slint";
 import { App, Menu, MenuEntry, Param, ToolInfo, LayerRow, Tab, Label, PhotoRow, SideRow, RecentRow, DialogInfo } from "app.slint";
-import { Hint, IconButton, TextButton, KeyActivation, Field } from "widgets.slint";
+import { Hint, Focus, IconButton, TextButton, KeyActivation, Field } from "widgets.slint";
 import { ParamList } from "params.slint";
 import { EditWorkspace } from "edit.slint";
 import { LibraryWorkspace, DevelopWorkspace } from "photo.slint";
@@ -41,7 +41,7 @@ component MenuTitle inherits Rectangle {
     fs := KeyActivation { activated => { popup.show(); } }
     popup := PopupWindow {
         y: root.height;
-        width: 270px;
+        width: 330px;
         height: min(list.preferred-height + 8px, 640px);
         Rectangle {
             background: Theme.panel-alt; border-width: 1px; border-color: Theme.accent-dim; border-radius: 4px; clip: true;
@@ -73,6 +73,8 @@ component DialogBox inherits Rectangle {
     TouchArea { } // nothing underneath reacts while a question is open
     FocusScope {
         init => { self.focus(); }
+        property <int> returned: Focus.returned;
+        changed returned => { self.focus(); }
         key-pressed(e) => {
             if e.text == Key.Escape { App.dialog-done("cancel"); return accept; }
             if e.text == Key.Return && !App.dialog.busy { App.dialog-done("ok"); return accept; }
@@ -124,6 +126,7 @@ component CommandSearch inherits Rectangle {
                     key-pressed(e) => { if e.text == Key.Escape { App.palette-open = false; return accept; } reject }
                 }
             }
+            if App.palette.length == 0: Text { height: 24px; text: "No command has this name"; color: Theme.text-dim; font-size: Theme.fs; }
             ListView { for e in App.palette: EntryLine { e: e; chosen => { App.palette-open = false; App.command(e.id); } } }
         }
     }
@@ -141,6 +144,14 @@ export component MainWindow inherits Window {
     full-screen: App.fullscreen;
     public function focus-canvas() { keys.focus(); }
     in-out property <string> hint <=> Hint.text;
+
+    // Whatever had the keyboard may just have disappeared.
+    property <bool> covered: App.palette-open || App.dialog-open;
+    changed covered => { if !self.covered { keys.focus(); } }
+    property <string> workspace: App.workspace;
+    changed workspace => { if !self.covered { keys.focus(); } }
+    property <int> returned: Focus.returned;
+    changed returned => { if !self.covered { keys.focus(); } }
 
     keys := FocusScope {
         init => { self.focus(); }

@@ -241,7 +241,7 @@ struct Work {
 }
 
 /// Three box passes per axis approximate a Gaussian of this sigma closely, at a cost that does not grow with it.
-pub fn gaussian(px: &mut Vec<Rgba>, w: usize, h: usize, sigma: f32) {
+pub fn gaussian(px: &mut [Rgba], w: usize, h: usize, sigma: f32) {
     if sigma < 0.05 || w == 0 || h == 0 {
         return;
     }

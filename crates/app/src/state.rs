@@ -384,7 +384,7 @@ impl App {
     pub fn to_doc(&self, c: [f32; 3]) -> [f32; 3] {
         self.convert(c, true)
     }
-    pub fn from_doc(&self, c: [f32; 3]) -> [f32; 3] {
+    pub fn doc_to_screen(&self, c: [f32; 3]) -> [f32; 3] {
         self.convert(c, false)
     }
     fn convert(&self, c: [f32; 3], into: bool) -> [f32; 3] {

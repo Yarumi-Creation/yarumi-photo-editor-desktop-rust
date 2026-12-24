@@ -55,6 +55,7 @@ export component LibraryWorkspace inherits HorizontalLayout {
     VerticalLayout {
         horizontal-stretch: 1;
         Rectangle { height: 34px; background: Theme.panel; ParamBar { scope: "filter"; params: App.filter-params; } }
+        Rectangle { height: 34px; background: Theme.panel; ParamBar { scope: "filter"; params: App.order-params; } }
         grid := Rectangle {
             vertical-stretch: 1;
             init => { App.library-width(self.width); }
@@ -122,6 +123,7 @@ export component DevelopWorkspace inherits HorizontalLayout {
         Rectangle {
             vertical-stretch: 1;
             Canvas { width: 100%; height: 100%; focus-wanted => { root.focus-wanted(); } }
+            if !App.can-develop: Rectangle { background: Theme.bg; TouchArea { } }
             if !App.can-develop: VerticalLayout {
                 alignment: center; spacing: 10px;
                 Text { text: App.has-document ? "This document has no photo to develop" : "No photo open"; color: Theme.text; font-size: 18px; horizontal-alignment: center; }

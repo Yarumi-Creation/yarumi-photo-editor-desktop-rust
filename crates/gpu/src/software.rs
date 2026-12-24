@@ -100,7 +100,7 @@ impl SoftwareCanvas {
         out.par_chunks_mut(v.width as usize * 4)
             .enumerate()
             .for_each(|(row, line)| {
-                for (col, o) in line.chunks_exact_mut(4).enumerate() {
+                for (col, o) in line.as_chunks_mut::<4>().0.iter_mut().enumerate() {
                     let (sx, sy) = (col as f32 + 0.5, row as f32 + 0.5);
                     let c = [mx[0] * sx + my[0] * sy + t[0], mx[1] * sx + my[1] * sy + t[1]];
                     let mut rgb = v.background;

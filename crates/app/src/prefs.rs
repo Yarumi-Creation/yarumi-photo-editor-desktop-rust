@@ -205,6 +205,9 @@ impl App {
                 p::button("updates", "Look for a newer version"),
                 p::button("website", "Project page"),
                 p::note("The program contacts the internet only when you press one of the last two buttons."),
+                p::note(
+                    "Made with Rust and Slint (https://slint.dev). The licences of everything inside are in THIRD_PARTY_LICENSES.html.",
+                ),
             ],
         }
     }

@@ -19,8 +19,8 @@ enum How {
 
 /// Light that reached the sensor, relative to other shots: time × ISO / aperture².
 fn exposure(i: &PhotoInfo) -> Option<f64> {
-    let (t, iso) = (i.shutter? as f64, i.iso? as f64);
-    let f = i.aperture.map_or(1.0, |a| a as f64);
+    let (t, iso) = (i.shutter?, i.iso? as f64);
+    let f = i.aperture.unwrap_or(1.0);
     (t > 0.0 && iso > 0.0 && f > 0.0).then(|| t * iso / (f * f))
 }
 

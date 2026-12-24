@@ -64,6 +64,7 @@ pub fn install(g: &yarumi_ui::App) {
     g.set_strip(m());
     g.set_library_params(m());
     g.set_filter_params(m());
+    g.set_order_params(m());
     g.set_develop_params(m());
     g.set_presets(m());
     g.set_local_masks(m());
@@ -535,12 +536,12 @@ fn paint_params(a: &App, v: &mut Vec<Param>, fill: Option<&Paint>, optional: boo
     }
     match fill {
         Some(Paint::Solid(c)) => {
-            v.push(p::color("color", "Colour", a.from_doc(rgb(*c))));
+            v.push(p::color("color", "Colour", a.doc_to_screen(rgb(*c))));
             v.push(p::toggle("gradient", "Gradient", false));
         }
         Some(Paint::Gradient { start, end, angle }) => {
-            v.push(p::color("color", "From", a.from_doc(rgb(*start))));
-            v.push(p::color("color2", "To", a.from_doc(rgb(*end))));
+            v.push(p::color("color", "From", a.doc_to_screen(rgb(*start))));
+            v.push(p::color("color2", "To", a.doc_to_screen(rgb(*end))));
             v.push(p::slider("grad-angle", "Angle", *angle, -180.0, 180.0, 0.0, 0));
             v.push(p::toggle("gradient", "Gradient", true));
         }
@@ -550,7 +551,11 @@ fn paint_params(a: &App, v: &mut Vec<Param>, fill: Option<&Paint>, optional: boo
 fn stroke_params(a: &App, v: &mut Vec<Param>, s: Option<&Stroke>) {
     v.push(p::toggle("stroke", "Outline", s.is_some()));
     if let Some(s) = s {
-        v.push(p::color("stroke-color", "Outline colour", a.from_doc(rgb(s.color))));
+        v.push(p::color(
+            "stroke-color",
+            "Outline colour",
+            a.doc_to_screen(rgb(s.color)),
+        ));
         v.push(p::slider("stroke-width", "Outline width", s.width, 0.5, 200.0, 3.0, 1));
         v.push(p::toggle("round", "Round corners and ends", s.round));
         v.push(p::toggle("dash", "Dashed", !s.dash.is_empty()));
@@ -659,7 +664,7 @@ fn properties(a: &App) -> (String, Vec<Param>) {
             }
         }
         LayerKind::Fill(c) => {
-            v.push(p::color("fill-color", "Colour", a.from_doc(rgb(*c))));
+            v.push(p::color("fill-color", "Colour", a.doc_to_screen(rgb(*c))));
         }
         LayerKind::Gradient(g) => {
             v.push(p::choice(
@@ -668,9 +673,9 @@ fn properties(a: &App) -> (String, Vec<Param>) {
                 ["Linear", "Radial"],
                 (g.shape == GradientShape::Radial) as usize,
             ));
-            v.push(p::color("g-start", "From", a.from_doc(rgb(g.start))));
+            v.push(p::color("g-start", "From", a.doc_to_screen(rgb(g.start))));
             v.push(p::percent("g-start-a", "Opacity", g.start[3]));
-            v.push(p::color("g-end", "To", a.from_doc(rgb(g.end))));
+            v.push(p::color("g-end", "To", a.doc_to_screen(rgb(g.end))));
             v.push(p::percent("g-end-a", "Opacity", g.end[3]));
             v.push(p::note("Drag with the Gradient tool to move it."));
         }
@@ -831,7 +836,7 @@ fn properties(a: &App) -> (String, Vec<Param>) {
             v.push(p::color(
                 &format!("e{i}:c{c}"),
                 if c == 0 { "Colour" } else { "Second colour" },
-                a.from_doc(e.colors[c]),
+                a.doc_to_screen(e.colors[c]),
             ));
         }
         if i > 0 {

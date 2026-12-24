@@ -43,6 +43,8 @@ struct Shared {
     thumbs: HashMap<i64, Image>,
     wanted: Vec<i64>,
     failed: HashSet<i64>,
+    /// Kept, so that a change to a photo updates its cell: a new cell would forget the first half of a double click.
+    rows: HashMap<usize, ModelRc<PhotoRow>>,
 }
 
 #[derive(Default)]
@@ -66,7 +68,14 @@ impl Model for Rows {
         if ids.is_empty() {
             return None;
         }
-        Some(p::model(ids.into_iter().map(|id| s.row(id)).collect()))
+        let cells: Vec<PhotoRow> = ids.into_iter().map(|id| s.row(id)).collect();
+        if s.rows.len() > 500 {
+            s.rows.clear();
+        }
+        let m = s.rows.entry(row).or_insert_with(|| p::model(Vec::new())).clone();
+        drop(s);
+        panels::sync(&m, cells);
+        Some(m)
     }
     fn model_tracker(&self) -> &dyn ModelTracker {
         &self.0.notify
@@ -428,7 +437,7 @@ impl App {
                 v.push(head(title));
             }
             for x in list {
-                let n = x.smart.clone().map_or(x.count.to_string(), &count);
+                let n = x.smart.clone().map_or(x.count.to_string(), count);
                 v.push(row(&format!("album:{}", x.id), &x.name, n, 0));
             }
         }
@@ -466,10 +475,12 @@ impl App {
         } else {
             format!("{n} photos")
         };
-        let (filters, params) = (self.filter_params(), self.photo_params());
+        let (mut filters, params) = (self.filter_params(), self.photo_params());
+        let order = filters.split_off(6);
         self.global(|g| {
             panels::sync(&g.get_places(), places);
             panels::sync(&g.get_filter_params(), filters);
+            panels::sync(&g.get_order_params(), order);
             panels::sync(&g.get_library_params(), params);
             g.set_library_info(info.into());
             g.set_has_photos(n > 0);
