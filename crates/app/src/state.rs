@@ -192,7 +192,7 @@ pub struct App {
     pub page_search: String,
     pub palette_of: Option<&'static str>,
     pub proof: Option<(Vec<u8>, Rendering, bool)>,
-    pub thumbs: BTreeMap<(u64, LayerId, bool), (usize, Image)>,
+    pub thumbs: BTreeMap<(u64, LayerId, bool), (u64, Image)>,
 
     pub jobs: Vec<Job>,
     pub job_ids: u64,
@@ -202,7 +202,7 @@ pub struct App {
 
     pub dirty: Dirty,
     scheduled: bool,
-    seen: Option<(u64, usize, usize)>,
+    seen: Option<(u64, u64)>,
     settle: slint::Timer,
     pub timers: Vec<slint::Timer>,
 }
@@ -409,9 +409,7 @@ impl App {
     // ---- Refreshing -------------------------------------------------------------------------------------------
 
     fn after(&mut self) {
-        let now = self
-            .d()
-            .map(|d| (d.uid, Arc::as_ptr(d.doc()) as usize, d.ed.position()));
+        let now = self.d().map(|d| (d.uid, d.ed.revision()));
         if now != self.seen {
             self.seen = now;
             self.dirty.canvas = true;

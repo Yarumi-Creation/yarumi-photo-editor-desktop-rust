@@ -5,6 +5,7 @@ use crate::state::{App, Doc, image};
 use crate::{commands, tools};
 use rayon::prelude::*;
 use slint::{Image, Model, ModelRc, VecModel};
+use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 use yarumi_document::composite::Compositor;
 use yarumi_document::edit::linear_to_srgb;
@@ -274,16 +275,31 @@ fn layer_rows(a: &mut App) -> Vec<LayerRow> {
             hidden_below = Some(level);
         }
         let mut pic = |mask: bool| {
-            let stamp = if mask {
-                l.mask.as_ref().map_or(0, |m| Arc::as_ptr(&m.plane.tiles) as usize)
+            // A tile's number changes with its contents.
+            let mut h = std::hash::DefaultHasher::new();
+            (
+                l.offset,
+                doc.width,
+                doc.height,
+                l.mask.as_ref().map(|m| m.plane.outside),
+            )
+                .hash(&mut h);
+            if mask {
+                l.mask
+                    .iter()
+                    .flat_map(|m| m.plane.tiles.iter())
+                    .for_each(|(c, t)| (c, t.id).hash(&mut h));
             } else {
-                l.tiles().map_or(0, |t| Arc::as_ptr(&t.tiles) as usize)
-            } ^ (l.offset.0 as usize).wrapping_mul(31)
-                ^ (l.offset.1 as usize).wrapping_mul(1009);
+                l.tiles()
+                    .iter()
+                    .flat_map(|t| t.tiles.iter())
+                    .for_each(|(c, t)| (c, t.id).hash(&mut h));
+            }
+            let stamp = h.finish();
             let key = (d.uid, l.id, mask);
             keep.insert(key);
             match a.thumbs.get(&key) {
-                Some((s, i)) if *s == stamp && stamp != 0 => i.clone(),
+                Some((s, i)) if *s == stamp && (mask || l.tiles().is_some()) => i.clone(),
                 _ => {
                     let i = thumb(&doc, l, lut, mask);
                     a.thumbs.insert(key, (stamp, i.clone()));

@@ -78,7 +78,7 @@ const SRGB_TO_XYZ: M3 = [
 ];
 
 fn rational(r: &rawler::formats::tiff::Rational) -> Option<f64> {
-    (r.d != 0).then(|| r.n as f64 / r.d as f64)
+    (r.d != 0).then_some(r.n as f64 / r.d as f64)
 }
 
 fn raw_info(md: &rawler::decoders::RawMetadata) -> PhotoInfo {

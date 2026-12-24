@@ -39,7 +39,6 @@ lcms2 = { version = "6.3.0", features = ["static"] }
 rusqlite = { version = "0.44.0", features = ["bundled"] }
 zstd = "0.14.6"
 tempfile = "3"
-anyhow = "1.0.105"
 bytemuck = { version = "1.25.2", features = ["derive"] }
 half = { version = "2.7.1", features = ["bytemuck"] }
 rayon = "1.12.0"

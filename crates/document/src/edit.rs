@@ -723,6 +723,7 @@ pub struct Editor {
     steps: Vec<Step>,
     pos: usize,
     live: Option<Arc<Document>>,
+    revision: u64,
     saved: Option<Arc<Document>>,
     pub snapshots: Vec<(String, Arc<Document>)>,
     pub max_steps: usize,
@@ -739,6 +740,7 @@ impl Editor {
             }],
             pos: 0,
             live: None,
+            revision: 0,
             saved: None,
             snapshots: Vec::new(),
             max_steps: 200,
@@ -770,7 +772,13 @@ impl Editor {
         !self.saved.as_ref().is_some_and(|s| Arc::ptr_eq(s, self.committed()))
     }
 
+    /// Differs after every change to what is shown. Addresses do not: changes in place keep them, new documents reuse them.
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+
     fn push(&mut self, name: String, doc: Document, merge: Option<u64>) {
+        self.revision += 1;
         self.live = None;
         self.steps.truncate(self.pos + 1);
         let merged = merge.is_some() && self.steps[self.pos].merge == merge && self.pos > 0;
@@ -829,6 +837,7 @@ impl Editor {
 
     /// Change what is shown without recording it (a stroke or drag in progress).
     pub fn edit_live(&mut self, f: impl FnOnce(&mut Document)) {
+        self.revision += 1;
         let cur = self.live.take().unwrap_or_else(|| self.committed().clone());
         let mut doc = Arc::unwrap_or_clone(cur);
         f(&mut doc);
@@ -844,10 +853,12 @@ impl Editor {
         }
     }
     pub fn cancel_live(&mut self) {
+        self.revision += 1;
         self.live = None;
     }
     /// Fill in computed pixels (effects, rendered text) without making a history step.
     pub fn patch(&mut self, f: impl FnOnce(&mut Document)) {
+        self.revision += 1;
         let was_saved = !self.is_modified();
         let slot = match &mut self.live {
             Some(l) => l,
@@ -860,6 +871,7 @@ impl Editor {
     }
 
     pub fn undo(&mut self) -> bool {
+        self.revision += 1;
         self.live = None;
         self.end_merge();
         let can = self.pos > 0;
@@ -867,12 +879,14 @@ impl Editor {
         can
     }
     pub fn redo(&mut self) -> bool {
+        self.revision += 1;
         self.live = None;
         let can = self.pos + 1 < self.steps.len();
         self.pos += can as usize;
         can
     }
     pub fn go_to(&mut self, step: usize) {
+        self.revision += 1;
         self.live = None;
         self.end_merge();
         self.pos = step.min(self.steps.len() - 1);
@@ -998,6 +1012,25 @@ mod tests {
             layer: Box::new(Layer::new(name, LayerKind::Fill(c))),
             above: None,
         }
+    }
+
+    #[test]
+    fn every_change_has_its_own_revision() {
+        let mut e = Editor::new(photo(), "Open");
+        let mut last = e.revision();
+        let mut changed = |e: &Editor| {
+            assert_ne!(e.revision(), last);
+            last = e.revision();
+        };
+        e.patch(|d| d.width = 100);
+        changed(&e);
+        e.edit_live(|d| d.width = 90);
+        e.edit_live(|d| d.width = 80);
+        changed(&e);
+        e.commit("Narrow");
+        changed(&e);
+        e.undo();
+        changed(&e);
     }
 
     #[test]

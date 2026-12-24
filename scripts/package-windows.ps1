@@ -16,8 +16,15 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 $version = (Select-String -Path (Join-Path $root 'Cargo.toml') -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
 
+# The C runtime goes into the programs: vcruntime140.dll is not on every computer.
+$env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS = '-C target-feature=+crt-static'
 cargo build --release --locked --manifest-path (Join-Path $root 'Cargo.toml') -p yarumi-photo -p yarumi-installer --bin yarumi-photo --bin yarumi-photo-install --bin yarumi-photo-uninstall
 if ($LASTEXITCODE -ne 0) { throw 'cargo build failed' }
+
+foreach ($exe in 'yarumi-photo', 'yarumi-photo-install', 'yarumi-photo-uninstall') {
+    $bytes = [IO.File]::ReadAllBytes((Join-Path $root "target\release\$exe.exe"))
+    if ([Text.Encoding]::ASCII.GetString($bytes) -match 'vcruntime140') { throw "$exe.exe needs the Visual C++ runtime" }
+}
 
 $name = "yarumi-photo-$version-windows-x64"
 $out = Join-Path $root "dist\$name"

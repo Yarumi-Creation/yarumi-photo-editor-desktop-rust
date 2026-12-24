@@ -20,8 +20,10 @@ jobs:
   windows:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v5
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.99.1"
       - uses: Swatinem/rust-cache@v2
 
       # Optional signing: store a code-signing certificate's thumbprint in the repository secrets and
@@ -98,7 +100,7 @@ jobs:
           $v = Start-Process (Join-Path $dir 'yarumi-photo.exe') -ArgumentList '--version' -Wait -PassThru -NoNewWindow
           if ($v.ExitCode -ne 0) { throw "--version failed ($($v.ExitCode))" }
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: yarumi-photo-windows-x64
           path: |
@@ -110,8 +112,10 @@ jobs:
     # 22.04 keeps the glibc requirement low (2.35), so the AppImage and tar.gz run on most distributions.
     runs-on: ubuntu-22.04
     steps:
-      - uses: actions/checkout@v5
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.99.1"
       - uses: Swatinem/rust-cache@v2
 
       - name: Build dependencies, appimagetool
@@ -189,7 +193,7 @@ jobs:
           grep -i 'yarumi photo' windows.txt
           grep 'Opened yarumi-photo-1024' window.log
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: linux-window
@@ -199,7 +203,7 @@ jobs:
             update.png
           if-no-files-found: ignore
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: yarumi-photo-linux-x86_64
           path: |
@@ -215,8 +219,10 @@ jobs:
         os: [macos-latest, macos-15-intel]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v5
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.99.1"
       - uses: Swatinem/rust-cache@v2
       - run: ./scripts/package-macos.sh
       - name: Start the app from the disk image
@@ -224,7 +230,7 @@ jobs:
           hdiutil attach dist/*.dmg -mountpoint "$RUNNER_TEMP/image"
           "$RUNNER_TEMP/image/Yarumi Photo.app/Contents/MacOS/yarumi-photo" --version
           hdiutil detach "$RUNNER_TEMP/image"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: yarumi-photo-${{ matrix.os }}
           path: |
@@ -235,14 +241,14 @@ jobs:
   sbom:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-cyclonedx
       - run: |
           cargo cyclonedx --manifest-path crates/app/Cargo.toml --format json --target all
           mkdir out && cp crates/app/*.cdx.json out/yarumi-photo-sbom.cdx.json
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: yarumi-photo-sbom
           path: out/*
@@ -253,7 +259,7 @@ jobs:
     runs-on: ubuntu-latest
     container: fedora:latest
     steps:
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@v8
         with:
           name: yarumi-photo-linux-x86_64
       - name: Install the .rpm and start it
@@ -268,8 +274,8 @@ jobs:
     runs-on: ubuntu-latest
     container: archlinux:latest
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/download-artifact@v5
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with:
           name: yarumi-photo-linux-x86_64
           path: dist
@@ -289,7 +295,7 @@ jobs:
           pacman -R --noconfirm yarumi-photo-bin
           test ! -e /opt/yarumi-photo
           mkdir -p out && cp /build/*.pkg.tar.zst /build/PKGBUILD out/
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: yarumi-photo-arch
           path: out/*
@@ -302,8 +308,8 @@ jobs:
       image: ghcr.io/flathub-infra/flatpak-github-actions:freedesktop-24.08
       options: --privileged
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/download-artifact@v5
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with:
           name: yarumi-photo-linux-x86_64
           path: dist
@@ -318,7 +324,7 @@ jobs:
         run: |
           flatpak install --user -y --noninteractive yarumi-photo-x86_64.flatpak
           flatpak run io.github.Yarumi_Creation.YarumiPhoto --version
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: yarumi-photo-flatpak
           path: yarumi-photo-x86_64.flatpak
@@ -331,8 +337,8 @@ jobs:
     needs: [windows, linux, macos, sbom, fedora, arch, flatpak]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/download-artifact@v5
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with:
           pattern: yarumi-photo-* # not the linux-window screenshot
           path: release-files

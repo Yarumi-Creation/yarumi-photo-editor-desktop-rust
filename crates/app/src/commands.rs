@@ -568,8 +568,9 @@ impl App {
                 });
             }
         }
-        // What cannot be used now goes last.
-        v.sort_by_key(|e| !e.enabled);
+        // What cannot be used now goes last, what starts with the text first.
+        let start = text.trim().to_lowercase();
+        v.sort_by_key(|e| (!e.enabled, !e.label.to_lowercase().starts_with(&start)));
         self.global(|g| panels::sync(&g.get_palette(), v));
     }
     fn palette(&mut self, of: Option<&'static str>) {

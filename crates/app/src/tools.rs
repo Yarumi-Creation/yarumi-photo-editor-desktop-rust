@@ -181,7 +181,7 @@ pub struct State {
     clone_from: Option<P>,
     clone_off: Option<(i32, i32)>,
     measured: Option<(P, P)>,
-    picture: Option<(usize, Arc<Raster>)>,
+    picture: Option<(Arc<Document>, Arc<Raster>)>,
     pub curve_point: Option<usize>,
     pub extend_mask: bool,
     pub grid: bool,
@@ -796,14 +796,13 @@ impl App {
     /// The whole picture as pixels, kept until the document changes.
     fn picture(&mut self) -> Option<Arc<Raster>> {
         let doc = self.d()?.doc().clone();
-        let key = Arc::as_ptr(&doc) as usize;
         if let Some((k, r)) = &self.tool.picture
-            && *k == key
+            && Arc::ptr_eq(k, &doc)
         {
             return Some(r.clone());
         }
         let r = Arc::new(flatten(&doc));
-        self.tool.picture = Some((key, r.clone()));
+        self.tool.picture = Some((doc, r.clone()));
         Some(r)
     }
 
