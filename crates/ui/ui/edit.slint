@@ -1,0 +1,275 @@
+import { ListView, ScrollView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { Icons } from "icons.slint";
+import { App, LayerRow, Param } from "app.slint";
+import { Hint, IconButton, TextButton, Panel, PanelTabs, Field, Picker, KeyActivation } from "widgets.slint";
+import { ParamList, ParamBar, ParamLine } from "params.slint";
+import { Canvas } from "canvas.slint";
+import { SideList } from "side.slint";
+
+component TabBar inherits Rectangle {
+    height: 27px;
+    background: Theme.panel;
+    HorizontalLayout {
+        alignment: start;
+        for t[i] in App.tabs: Rectangle {
+            width: min(210px, name.preferred-width + 40px);
+            background: i == App.tab ? Theme.raised : (ta.has-hover ? Theme.panel-alt : transparent);
+            border-width: fs.has-focus ? 1px : 0px;
+            border-color: Theme.text;
+            accessible-role: tab;
+            accessible-label: t.title + (t.modified ? ", not saved" : "");
+            accessible-checked: i == App.tab;
+            accessible-action-default => { App.select-tab(i); }
+            ta := TouchArea {
+                clicked => { App.select-tab(i); }
+                pointer-event(e) => { if e.kind == PointerEventKind.up && e.button == PointerEventButton.middle { App.close-tab(i); } }
+            }
+            fs := KeyActivation { activated => { App.select-tab(i); } }
+            Rectangle { y: 0px; height: 2px; background: i == App.tab ? Theme.accent : transparent; }
+            name := Text { x: 10px; width: parent.width - 34px; text: (t.modified ? "● " : "") + t.title; color: i == App.tab ? Theme.text : Theme.text-dim; font-size: Theme.fs; overflow: elide; vertical-alignment: center; }
+            IconButton { x: parent.width - 23px; width: 20px; height: 20px; icon: Icons.close; icon-size: 10px; tip: "Close " + t.title; clicked => { App.close-tab(i); } }
+        }
+        IconButton { icon: Icons.plus; icon-size: 12px; tip: "New document"; clicked => { App.command("new"); } }
+    }
+}
+
+component Toolbar inherits Rectangle {
+    width: 64px;
+    background: Theme.panel;
+    border-width: 1px;
+    border-color: Theme.border;
+    VerticalLayout {
+        padding: 5px;
+        spacing: 8px;
+        alignment: start;
+        Rectangle {
+            height: ceil(App.tools.length / 2) * 27px;
+            for t[i] in App.tools: IconButton {
+                x: mod(i, 2) * 27px; y: floor(i / 2) * 27px;
+                icon: t.icon;
+                active: App.tool == t.id;
+                tip: t.label + (t.shortcut != "" ? "  (" + t.shortcut + ")" : "");
+                clicked => { App.select-tool(t.id); }
+            }
+        }
+        Rectangle {
+            height: 44px;
+            Rectangle {
+                x: 18px; y: 16px; width: 26px; height: 26px; border-width: 1px; border-color: Theme.text-dim; background: App.background;
+                TouchArea { clicked => { App.command("swap-colors"); } changed has-hover => { Hint.text = self.has-hover ? "Background colour — click to swap (X)" : ""; } }
+            }
+            Rectangle {
+                x: 4px; y: 4px; width: 26px; height: 26px; border-width: 1px; border-color: Theme.text; background: App.foreground;
+                TouchArea { clicked => { App.command("pick-foreground"); } changed has-hover => { Hint.text = self.has-hover ? "Foreground colour — click to choose" : ""; } }
+            }
+            IconButton { x: 34px; y: 0px; width: 16px; height: 16px; icon: Icons.swap; icon-size: 12px; tip: "Swap colours (X)"; clicked => { App.command("swap-colors"); } }
+        }
+    }
+}
+
+component LayerLine inherits Rectangle {
+    in property <LayerRow> l;
+    in property <int> index;
+    callback dropped(int);
+    height: 38px;
+    background: l.selected ? Theme.accent-dim.with-alpha(0.55) : (ta.has-hover ? Theme.panel-alt : transparent);
+    accessible-role: list-item;
+    accessible-label: l.name + ", " + l.kind + (l.visible ? "" : ", hidden") + (l.locked ? ", locked" : "");
+    accessible-item-selected: l.selected;
+    accessible-action-default => { App.layer("select", l.id, 0); }
+    ta := TouchArea {
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down { App.layer(e.modifiers.control ? "select-add" : "select", l.id, e.modifiers.shift ? 1 : 0); }
+            if e.kind == PointerEventKind.up && e.button == PointerEventButton.left && abs(self.mouse-y - self.pressed-y) > 12px { root.dropped(floor((self.mouse-y) / root.height)); }
+        }
+        double-clicked => { name-edit.editing = true; }
+    }
+    if ta.pressed && abs(ta.mouse-y - ta.pressed-y) > 12px: Rectangle { x: 26px; y: floor(ta.mouse-y / root.height) * root.height; height: 2px; width: parent.width - 26px; background: Theme.accent; }
+    IconButton { x: 2px; width: 22px; height: 22px; icon: l.visible ? Icons.eye : Icons.eye-off; icon-size: 14px; tip: l.visible ? "Hide layer" : "Show layer"; clicked => { App.layer("visible", l.id, 0); } }
+    property <length> left: 26px + l.level * 12px;
+    if l.kind == "group": IconButton { x: root.left; width: 16px; height: 22px; icon: l.open ? Icons.down : Icons.right; icon-size: 11px; tip: "Open or close the group"; clicked => { App.layer("fold", l.id, 0); } }
+    if l.clip: Path { x: root.left - 2px; y: 12px; width: 12px; height: 12px; viewbox-width: 16; viewbox-height: 16; commands: Icons.clip; stroke: Theme.text-dim; stroke-width: 1.2px; }
+    property <length> pic: root.left + (l.clip || l.kind == "group" ? 16px : 0px);
+    Rectangle {
+        x: root.pic; width: 30px; height: 30px; background: Theme.bg; border-width: 1px; border-color: l.selected && !l.mask-active ? Theme.text : Theme.border;
+        if l.kind != "group" && l.kind != "adjustment": Image { width: 28px; height: 28px; source: l.thumb; image-fit: contain; }
+        if l.kind == "group" || l.kind == "adjustment": Path { width: 16px; height: 16px; viewbox-width: 16; viewbox-height: 16; commands: l.kind == "group" ? Icons.folder : Icons.adjust; stroke: Theme.text-dim; stroke-width: 1.2px; }
+    }
+    if l.has-mask: Rectangle {
+        x: root.pic + 34px; width: 30px; height: 30px; border-width: 1px; border-color: l.selected && l.mask-active ? Theme.text : Theme.border;
+        Image { width: 28px; height: 28px; source: l.mask-thumb; opacity: l.mask-enabled ? 1 : 0.35; }
+        TouchArea { clicked => { App.layer("mask", l.id, 0); } changed has-hover => { Hint.text = self.has-hover ? "Layer mask — click to paint on it, click the picture to go back" : ""; } }
+    }
+    if l.selected && l.mask-active: Rectangle { x: root.pic; width: 30px; height: 30px; TouchArea { clicked => { App.layer("pixels", l.id, 0); } } }
+    property <length> text-x: root.pic + (l.has-mask ? 70px : 36px);
+    name-edit := Rectangle {
+        in-out property <bool> editing;
+        x: root.text-x; width: root.width - root.text-x - 44px;
+        if !self.editing: VerticalLayout {
+            alignment: center;
+            Text { text: l.name; color: l.visible ? Theme.text : Theme.text-faint; font-size: Theme.fs; overflow: elide; }
+            Text { text: l.info; color: Theme.text-faint; font-size: 10px; overflow: elide; }
+        }
+        if self.editing: TextInput {
+            text: l.name; color: Theme.text; font-size: Theme.fs; single-line: true; vertical-alignment: center; selection-background-color: Theme.accent;
+            accessible-role: text-input; accessible-label: "Layer name";
+            init => { self.focus(); self.select-all(); }
+            accepted => { App.layer-name(l.id, self.text); name-edit.editing = false; }
+            changed has-focus => { if !self.has-focus { name-edit.editing = false; } }
+        }
+    }
+    if l.fx: Path { x: parent.width - 40px; width: 13px; height: 13px; viewbox-width: 16; viewbox-height: 16; commands: Icons.fx; stroke: Theme.text-dim; stroke-width: 1.2px; }
+    if l.locked || ta.has-hover: IconButton { x: parent.width - 24px; width: 22px; height: 22px; icon: Icons.lock; icon-size: 13px; active: l.locked; tip: l.locked ? "Unlock layer" : "Lock layer"; clicked => { App.layer("lock", l.id, 0); } }
+}
+
+component LayersPanel inherits VerticalLayout {
+    if App.layer-params.length > 0: VerticalLayout {
+        padding: 6px;
+        spacing: 4px;
+        for p in App.layer-params: ParamLine { scope: "layer"; label-width: 60px; p: p; }
+    }
+    ListView {
+        vertical-stretch: 1;
+        for l[i] in App.layers: LayerLine { l: l; index: i; dropped(d) => { App.layer("drop", l.id, i + d); } }
+    }
+    Rectangle {
+        height: 30px;
+        background: Theme.panel-alt;
+        HorizontalLayout {
+            alignment: center;
+            spacing: 2px;
+            padding: 2px;
+            IconButton { icon: Icons.plus; tip: "New layer"; clicked => { App.command("layer-new"); } }
+            IconButton { icon: Icons.folder; tip: "Group selected layers"; clicked => { App.command("layer-group"); } }
+            IconButton { icon: Icons.adjust; tip: "Add an adjustment layer"; clicked => { App.command("adjust-menu"); } }
+            IconButton { icon: Icons.mask; tip: "Add a mask from the selection"; clicked => { App.command("mask-add"); } }
+            IconButton { icon: Icons.fx; tip: "Layer styles and filters"; clicked => { App.command("effect-menu"); } }
+            IconButton { icon: Icons.copy; tip: "Duplicate layer"; clicked => { App.command("layer-duplicate"); } }
+            IconButton { icon: Icons.up; tip: "Move layer up"; clicked => { App.command("layer-up"); } }
+            IconButton { icon: Icons.down; tip: "Move layer down"; clicked => { App.command("layer-down"); } }
+            IconButton { icon: Icons.trash; tip: "Delete layer"; clicked => { App.command("layer-delete"); } }
+        }
+    }
+}
+
+
+component HistoryPanel inherits ListView {
+    for h[i] in App.history: Rectangle {
+        height: 22px;
+        background: i == App.history-pos ? Theme.accent-dim : (ta.has-hover ? Theme.panel-alt : transparent);
+        accessible-role: list-item;
+        accessible-label: h;
+        accessible-item-selected: i == App.history-pos;
+        accessible-action-default => { App.history-go(i); }
+        Text { x: 10px; width: parent.width - 14px; text: h; color: i > App.history-pos ? Theme.text-faint : Theme.text; font-size: Theme.fs; vertical-alignment: center; overflow: elide; }
+        ta := TouchArea { clicked => { App.history-go(i); } }
+    }
+}
+
+export component HistogramPanel inherits VerticalLayout {
+    padding: 8px;
+    spacing: 4px;
+    Rectangle { height: 90px; background: Theme.bg; border-width: 1px; border-color: Theme.border; Image { width: 100%; height: 100%; source: App.histogram; image-fit: fill; } }
+    Text { text: App.histogram-text; color: Theme.text-dim; font-size: Theme.fs-small; wrap: word-wrap; }
+}
+
+component ColorPanel inherits VerticalLayout {
+    padding: 8px;
+    spacing: 6px;
+    alignment: start;
+    Picker { hue: App.hue; sat: App.sat; val: App.val; changed-to(h, s, v) => { App.pick-color(h, s, v); } }
+    HorizontalLayout {
+        spacing: 6px;
+        Rectangle { width: 40px; border-width: 1px; border-color: Theme.border; background: App.foreground; }
+        Field { text: App.hex; label: "Colour as hexadecimal"; accepted(t) => { App.pick-hex(t); } }
+    }
+    Rectangle {
+        height: 36px;
+        for c[i] in App.swatches: Rectangle {
+            property <length> cell: parent.width / 12;
+            x: mod(i, 12) * self.cell; y: floor(i / 12) * 18px; width: self.cell - 2px; height: 16px; background: c; border-width: 1px; border-color: Theme.border;
+            TouchArea { clicked => { App.pick-swatch(i); } }
+        }
+    }
+}
+
+component NavigatorPanel inherits VerticalLayout {
+    padding: 8px;
+    Rectangle {
+        background: Theme.bg; border-width: 1px; border-color: Theme.border; clip: true; min-height: 150px;
+        Image { width: 100%; height: 100%; source: App.navigator; image-fit: contain; }
+        TouchArea {
+            function go() { App.navigate(self.mouse-x / self.width, self.mouse-y / self.height); }
+            moved => { self.go(); }
+            pointer-event(e) => { if e.kind == PointerEventKind.down { self.go(); } }
+        }
+    }
+}
+
+export component EditWorkspace inherits VerticalLayout {
+    callback focus-wanted;
+    if !App.fullscreen: Rectangle {
+        height: 34px;
+        background: Theme.panel;
+        Rectangle { y: parent.height - 1px; height: 1px; background: Theme.border; }
+        ParamBar { scope: "tool"; params: App.tool-params; }
+    }
+    HorizontalLayout {
+        vertical-stretch: 1;
+        if App.panels: Toolbar {}
+        VerticalLayout {
+            horizontal-stretch: 1;
+            if !App.fullscreen: TabBar {}
+            Rectangle {
+                vertical-stretch: 1;
+                Canvas { width: 100%; height: 100%; focus-wanted => { root.focus-wanted(); } }
+                if !App.has-document: VerticalLayout {
+                    alignment: center;
+                    spacing: 10px;
+                    Text { text: "No document open"; color: Theme.text; font-size: 18px; horizontal-alignment: center; }
+                    HorizontalLayout { alignment: center; spacing: 8px; TextButton { text: "New…"; primary: true; clicked => { App.command("new"); } } TextButton { text: "Open…"; clicked => { App.command("open"); } } }
+                }
+            }
+        }
+        if App.panels: Rectangle {
+            width: 292px;
+            VerticalLayout {
+                Panel {
+                    vertical-stretch: 0;
+                    VerticalLayout {
+                        top := PanelTabs { titles: ["Colour", "Histogram", "Navigator", "Info"]; }
+                        if top.current == 0: ColorPanel {}
+                        if top.current == 1: HistogramPanel {}
+                        if top.current == 2: NavigatorPanel {}
+                        if top.current == 3: VerticalLayout { padding: 8px; Text { text: App.info; color: Theme.text-dim; font-size: Theme.fs; wrap: word-wrap; } }
+                    }
+                }
+                Panel {
+                    vertical-stretch: 2;
+                    min-height: 120px;
+                    preferred-height: 200px;
+                    VerticalLayout {
+                        PanelTabs { titles: [App.properties-title == "" ? "Properties" : App.properties-title]; }
+                        ParamList { vertical-stretch: 1; scope: "prop"; params: App.properties; }
+                    }
+                }
+                Panel {
+                    vertical-stretch: 3;
+                    min-height: 170px;
+                    preferred-height: 260px;
+                    VerticalLayout {
+                        low := PanelTabs { titles: ["Layers", "Channels", "History", "Snapshots"]; }
+                        if low.current == 0: LayersPanel { vertical-stretch: 1; }
+                        if low.current == 1: SideList { vertical-stretch: 1; list: "channels"; rows: App.channels; }
+                        if low.current == 2: HistoryPanel { vertical-stretch: 1; }
+                        if low.current == 3: VerticalLayout {
+                            SideList { vertical-stretch: 1; list: "snapshots"; rows: App.snapshots; }
+                            TextButton { text: "New snapshot"; clicked => { App.command("snapshot"); } }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

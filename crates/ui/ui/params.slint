@@ -1,0 +1,242 @@
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { App, Param } from "app.slint";
+import { Hint, Field, Choice, Check, TextButton, KeyActivation } from "widgets.slint";
+
+component Slider inherits HorizontalLayout {
+    in property <string> scope;
+    in property <Param> p;
+    in property <length> label-width: 92px;
+    property <float> shown: drag.pressed ? drag.now : p.value;
+    property <float> range: max(p.max - p.min, 0.000001);
+    height: 22px;
+    spacing: 6px;
+    Text {
+        width: root.label-width;
+        text: p.label; color: p.enabled ? Theme.text-dim : Theme.text-faint; font-size: Theme.fs; vertical-alignment: center; overflow: elide;
+        TouchArea {
+            double-clicked => { App.param(root.scope, p.id, p.reset, "", true); }
+            changed has-hover => { Hint.text = self.has-hover ? p.label + " — double-click to reset" : ""; }
+        }
+    }
+    Rectangle {
+        min-width: 40px;
+        horizontal-stretch: 1;
+        accessible-role: slider;
+        accessible-label: p.label;
+        accessible-value: root.shown.to-fixed(p.decimals);
+        accessible-value-minimum: p.min;
+        accessible-value-maximum: p.max;
+        accessible-value-step: root.range / 100;
+        accessible-action-set-value(v) => { App.param(root.scope, p.id, v.to-float(), "", true); }
+        accessible-action-increment => { App.param(root.scope, p.id, min(p.max, p.value + root.range / 100), "", true); }
+        accessible-action-decrement => { App.param(root.scope, p.id, max(p.min, p.value - root.range / 100), "", true); }
+        Rectangle { height: 3px; border-radius: 1.5px; background: Theme.raised; }
+        Rectangle {
+            property <float> zero: clamp((p.reset - p.min) / root.range, 0, 1);
+            property <float> at: clamp((root.shown - p.min) / root.range, 0, 1);
+            x: min(self.zero, self.at) * parent.width; width: abs(self.at - self.zero) * parent.width;
+            height: 3px; background: p.enabled ? Theme.accent : Theme.text-faint;
+        }
+        Rectangle {
+            x: clamp((root.shown - p.min) / root.range, 0, 1) * (parent.width - 8px);
+            width: 8px; height: 12px; border-radius: 2px;
+            background: fs.has-focus || drag.has-hover || drag.pressed ? Theme.text : Theme.text-dim;
+        }
+        drag := TouchArea {
+            enabled: p.enabled;
+            property <float> now;
+            function put(done: bool) {
+                self.now = p.min + clamp((self.mouse-x - 4px) / (self.width - 8px), 0, 1) * root.range;
+                App.param(root.scope, p.id, self.now, "", done);
+            }
+            moved => { self.put(false); }
+            pointer-event(e) => {
+                if e.button == PointerEventButton.left && e.kind == PointerEventKind.down { self.put(false); }
+                if e.button == PointerEventButton.left && e.kind == PointerEventKind.up { self.put(true); }
+            }
+            changed has-hover => { Hint.text = self.has-hover ? p.label + " — double-click the name to reset" : ""; }
+        }
+        fs := FocusScope {
+            focus-on-click: false;
+            enabled: p.enabled;
+            key-pressed(e) => {
+                if e.text == Key.LeftArrow { App.param(root.scope, p.id, max(p.min, p.value - root.range / 100), "", true); return accept; }
+                if e.text == Key.RightArrow { App.param(root.scope, p.id, min(p.max, p.value + root.range / 100), "", true); return accept; }
+                reject
+            }
+        }
+    }
+    Field {
+        width: 52px;
+        align: right;
+        enabled: p.enabled;
+        label: p.label;
+        text: root.shown.to-fixed(p.decimals);
+        accepted(t) => { if t.is-float() { App.param(root.scope, p.id, clamp(t.to-float(), p.min, p.max), "", true); } }
+    }
+}
+
+component Curve inherits VerticalLayout {
+    in property <string> scope;
+    in property <Param> p;
+    spacing: 4px;
+    HorizontalLayout {
+        spacing: 4px;
+        for t[i] in ["All", "Red", "Green", "Blue"]: TextButton { text: t; primary: App.curve-channel == i; clicked => { App.curve-channel = i; App.param(root.scope, root.p.id, i, "channel", true); } }
+    }
+    area := Rectangle {
+        height: self.width;
+        background: Theme.bg;
+        border-width: 1px;
+        border-color: Theme.border;
+        Image { source: App.histogram; width: 100%; height: 100%; image-fit: fill; opacity: 0.35; }
+        for i in 3: Rectangle { x: (i + 1) * parent.width / 4; width: 1px; background: Theme.border; }
+        for i in 3: Rectangle { y: (i + 1) * parent.height / 4; height: 1px; background: Theme.border; }
+        // `text` is SVG path data in a unit of 100: the curve, then its handles.
+        Path {
+            width: 100%; height: 100%; viewbox-width: 100; viewbox-height: 100; commands: root.p.text;
+            stroke: App.curve-channel == 1 ? #ff6b6b : App.curve-channel == 2 ? #5fd38a : App.curve-channel == 3 ? #6ba4ff : Theme.text;
+            stroke-width: 1.5px;
+        }
+        ta := TouchArea {
+            function send(kind: string) { App.curve(root.scope, root.p.id, kind, clamp(self.mouse-x / self.width, 0, 1), 1 - clamp(self.mouse-y / self.height, 0, 1)); }
+            moved => { self.send("move"); }
+            double-clicked => { self.send("remove"); }
+            pointer-event(e) => {
+                if e.kind == PointerEventKind.down { self.send(e.button == PointerEventButton.right ? "remove" : "down"); }
+                if e.kind == PointerEventKind.up && e.button == PointerEventButton.left { self.send("up"); }
+            }
+            changed has-hover => { Hint.text = self.has-hover ? "Click to add a point, drag to move it, right-click to remove it" : ""; }
+        }
+    }
+}
+
+component Wheel inherits HorizontalLayout {
+    in property <string> scope;
+    in property <Param> p;
+    height: 84px;
+    spacing: 10px;
+    Rectangle {
+        width: 84px;
+        Image { width: 100%; height: 100%; source: App.wheel-image; }
+        Rectangle {
+            x: parent.width / 2 + cos(root.p.value * 1deg) * root.p.min * parent.width / 2 - 5px;
+            y: parent.height / 2 - sin(root.p.value * 1deg) * root.p.min * parent.height / 2 - 5px;
+            width: 10px; height: 10px; border-radius: 5px; border-width: 1.5px; border-color: white; background: #00000060;
+        }
+        TouchArea {
+            function put(done: bool) {
+                App.param(root.scope, root.p.id, (self.mouse-x - self.width / 2) / (self.width / 2), ((self.height / 2 - self.mouse-y) / (self.height / 2)), done);
+            }
+            moved => { self.put(false); }
+            double-clicked => { App.param(root.scope, root.p.id, 0, "0", true); }
+            pointer-event(e) => { if e.button == PointerEventButton.left && e.kind != PointerEventKind.move { self.put(e.kind == PointerEventKind.up); } }
+            changed has-hover => { Hint.text = self.has-hover ? root.p.label + " tint — drag to choose, double-click to reset" : ""; }
+        }
+    }
+    VerticalLayout {
+        alignment: center;
+        spacing: 4px;
+        Text { text: root.p.label; color: Theme.text; font-size: Theme.fs; }
+        Text { text: "Hue " + round(root.p.value) + "°"; color: Theme.text-dim; font-size: Theme.fs-small; }
+        Text { text: "Strength " + round(root.p.min * 100) + "%"; color: Theme.text-dim; font-size: Theme.fs-small; }
+    }
+}
+
+export component ParamLine inherits VerticalLayout {
+    in property <string> scope;
+    in property <Param> p;
+    in property <length> label-width: 92px;
+    if p.kind == "slider": Slider { scope: root.scope; p: root.p; label-width: root.label-width; }
+    if p.kind == "toggle": Check { label: p.label; checked: p.value > 0.5; enabled: p.enabled; toggled(v) => { App.param(root.scope, p.id, v ? 1 : 0, "", true); } }
+    if p.kind == "choice": HorizontalLayout {
+        height: 22px;
+        spacing: 6px;
+        if p.label != "": Text { width: root.label-width; text: p.label; color: Theme.text-dim; font-size: Theme.fs; vertical-alignment: center; overflow: elide; }
+        Choice { horizontal-stretch: 1; label: p.label; options: p.options; index: p.value; enabled: p.enabled; chosen(i) => { App.param(root.scope, p.id, i, p.options[i], true); } }
+    }
+    if p.kind == "text" || p.kind == "number" || p.kind == "search": HorizontalLayout {
+        height: 22px;
+        spacing: 6px;
+        if p.label != "": Text { width: root.label-width; text: p.label; color: Theme.text-dim; font-size: Theme.fs; vertical-alignment: center; overflow: elide; }
+        Field { horizontal-stretch: 1; label: p.label; text: p.text; placeholder: p.options.length > 0 ? p.options[0] : ""; live: p.kind == "search"; enabled: p.enabled; accepted(t) => { App.param(root.scope, p.id, t.to-float(), t, true); } }
+    }
+    if p.kind == "multiline": Rectangle {
+        height: 84px; border-radius: 3px; border-width: 1px; border-color: ml.has-focus ? Theme.accent : Theme.border; background: Theme.bg; clip: true;
+        ml := TextInput {
+            x: 5px; y: 4px; width: parent.width - 10px; height: parent.height - 8px;
+            text: root.p.text; single-line: false; wrap: word-wrap; color: Theme.text; font-size: Theme.fs; selection-background-color: Theme.accent;
+            accessible-role: text-input; accessible-label: root.p.label;
+            edited => { App.param(root.scope, root.p.id, 0, self.text, false); }
+            changed has-focus => { if !self.has-focus { App.param(root.scope, root.p.id, 0, self.text, true); } }
+        }
+    }
+    if p.kind == "color": HorizontalLayout {
+        height: 22px;
+        spacing: 6px;
+        Text { width: root.label-width; text: p.label; color: Theme.text-dim; font-size: Theme.fs; vertical-alignment: center; overflow: elide; }
+        Rectangle {
+            horizontal-stretch: 1; border-radius: 3px; border-width: 1px; border-color: sw.has-hover ? Theme.text : Theme.border; background: p.color;
+            accessible-role: button; accessible-label: p.label + " colour"; accessible-action-default => { App.param(root.scope, p.id, 0, "pick", true); }
+            sw := TouchArea { clicked => { App.param(root.scope, p.id, 0, "pick", true); } }
+        }
+    }
+    if p.kind == "header": Rectangle {
+        height: 28px;
+        accessible-role: button;
+        accessible-label: p.label;
+        accessible-expanded: p.open;
+        accessible-action-default => { App.param(root.scope, p.id, p.open ? 0 : 1, "", true); }
+        Rectangle { y: 3px; height: 1px; background: Theme.border; }
+        Path { x: 0px; y: 11px; width: 10px; height: 10px; viewbox-width: 16; viewbox-height: 16; commands: p.open ? "M 4 6 L 8 10 L 12 6" : "M 6 4 L 10 8 L 6 12"; stroke: Theme.text-dim; stroke-width: 1.4px; }
+        Text { x: 15px; y: 4px; height: 24px; text: p.label; color: Theme.text; font-size: Theme.fs; font-weight: 600; vertical-alignment: center; }
+        TouchArea { clicked => { App.param(root.scope, p.id, p.open ? 0 : 1, "", true); } }
+    }
+    if p.kind == "title": Text { height: 22px; text: p.label; color: Theme.text; font-size: Theme.fs; font-weight: 600; vertical-alignment: center; }
+    if p.kind == "button": TextButton { text: p.label; enabled: p.enabled; primary: p.value > 0.5; tip: p.text; clicked => { App.param(root.scope, p.id, 1, "", true); } }
+    if p.kind == "note": Text { text: p.label; color: Theme.text-dim; font-size: Theme.fs-small; wrap: word-wrap; }
+    if p.kind == "curve": Curve { scope: root.scope; p: root.p; }
+    if p.kind == "wheel": Wheel { scope: root.scope; p: root.p; }
+}
+
+export component ParamList inherits ScrollView {
+    in property <string> scope;
+    in property <[Param]> params;
+    in property <length> label-width: 92px;
+    horizontal-scrollbar-policy: always-off;
+    content-width: self.visible-width;
+    content-height: box.preferred-height;
+    box := VerticalLayout {
+        width: root.visible-width;
+        padding: 8px;
+        padding-right: 12px;
+        spacing: 5px;
+        alignment: start;
+        for p in root.params: ParamLine { scope: root.scope; p: p; label-width: root.label-width; }
+    }
+}
+
+// The same controls side by side, for the tool options bar.
+export component ParamBar inherits Rectangle {
+    in property <string> scope;
+    in property <[Param]> params;
+    clip: true;
+    Flickable {
+        content-width: max(row.preferred-width, self.width);
+        interactive: false;
+        row := HorizontalLayout {
+            alignment: start;
+            padding-left: 8px;
+            spacing: 14px;
+            for p in root.params: VerticalLayout {
+                alignment: center;
+                ParamLine {
+                    width: p.kind == "slider" ? 190px : p.kind == "choice" ? 150px : p.kind == "color" ? 90px : p.kind == "text" || p.kind == "number" ? 110px : p.kind == "note" ? 420px : self.preferred-width;
+                    label-width: p.kind == "slider" ? 62px : 52px;
+                    scope: root.scope; p: p;
+                }
+            }
+        }
+    }
+}

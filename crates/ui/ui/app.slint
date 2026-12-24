@@ -1,0 +1,217 @@
+// Data shared with Rust. Everything the user does arrives there as a command name or a parameter change.
+
+// One control in a ParamList. `kind`: slider, toggle, choice, text, multiline, color, header, button, note, curve,
+// number, wheel, progress.
+export struct Param {
+    id: string,
+    kind: string,
+    label: string,
+    value: float,
+    min: float,
+    max: float,
+    reset: float,
+    decimals: int,
+    text: string,
+    options: [string],
+    color: color,
+    enabled: bool,
+    open: bool,
+}
+
+export struct MenuEntry {
+    id: string,
+    label: string,
+    shortcut: string,
+    enabled: bool,
+    checked: bool,
+    separator: bool,
+}
+
+export struct Menu { title: string, entries: [MenuEntry] }
+
+export struct ToolInfo { id: string, label: string, icon: string, shortcut: string, separator: bool }
+
+export struct LayerRow {
+    id: int,
+    name: string,
+    kind: string,
+    info: string,
+    level: int,
+    visible: bool,
+    locked: bool,
+    selected: bool,
+    clip: bool,
+    fx: bool,
+    open: bool,
+    thumb: image,
+    has-mask: bool,
+    mask-enabled: bool,
+    mask-active: bool,
+    mask-thumb: image,
+}
+
+export struct Tab { title: string, modified: bool }
+
+export struct Label { x: length, y: length, text: string }
+
+export struct PhotoRow {
+    id: int,
+    name: string,
+    info: string,
+    thumb: image,
+    rating: int,
+    flag: int,
+    label: color,
+    selected: bool,
+    missing: bool,
+    edited: bool,
+}
+
+export struct SideRow { id: string, label: string, count: string, level: int, header: bool, selected: bool, icon: string }
+
+export struct RecentRow { path: string, name: string, info: string, thumb: image }
+
+export struct DialogInfo { id: string, title: string, ok: string, other: string, cancel: string, danger: bool, busy: bool, width: length, height: length }
+
+export global App {
+    // Workspaces: home, library, develop, edit, convert, settings.
+    in-out property <string> workspace: "home";
+    in property <[Menu]> menus;
+    in property <string> status;
+    in property <string> hint;
+    in property <string> backend;
+    in property <string> version;
+    in property <bool> fullscreen;
+    in property <bool> panels: true;
+
+    // Running a command by name; see app/src/commands.rs for the table.
+    callback command(string);
+    // scope, id, number, text, and whether the change is finished (one undo step).
+    callback param(string, string, float, string, bool);
+    // Returns true when the key did something.
+    callback key(string, bool, bool, bool) -> bool;
+    callback key-up(string);
+
+    // Canvas
+    in property <image> canvas;
+    in property <image> canvas-b;
+    in property <float> split: 1.0;
+    in property <string> overlay;
+    in property <string> overlay-fill;
+    in property <string> guides;
+    in property <[Label]> labels;
+    in property <bool> has-document;
+    in property <string> cursor;
+    in property <bool> rulers;
+    in property <[Label]> ruler-x;
+    in property <[Label]> ruler-y;
+    in property <string> ruler-path;
+    in property <string> doc-info;
+    in property <string> zoom-text;
+    callback canvas-size(length, length);
+    // kind (down, move, up, double, leave), button (left, middle, right), x, y, shift, ctrl, alt
+    callback pointer(string, string, length, length, bool, bool, bool);
+    callback wheel(length, length, length, length, bool, bool, bool);
+
+    // Documents and tools
+    in property <[Tab]> tabs;
+    in property <int> tab: 0;
+    callback select-tab(int);
+    callback close-tab(int);
+    in property <[ToolInfo]> tools;
+    in property <string> tool;
+    callback select-tool(string);
+    in property <[Param]> tool-params;
+
+    // Panels
+    in property <[LayerRow]> layers;
+    // action, layer id, extra (row index for drops; 1 when Ctrl is held for select)
+    callback layer(string, int, int);
+    callback layer-name(int, string);
+    in property <[Param]> layer-params;
+    in property <[Param]> properties;
+    in property <string> properties-title;
+    in property <[string]> history;
+    in property <int> history-pos;
+    callback history-go(int);
+    in property <[SideRow]> channels;
+    in property <[SideRow]> snapshots;
+    callback side(string, string, string);
+    in property <image> histogram;
+    in property <string> histogram-text;
+    in property <image> navigator;
+    callback navigate(float, float);
+    in property <string> info;
+    in property <color> foreground: #ffffff;
+    in property <color> background: #000000;
+    in property <float> hue;
+    in property <float> sat;
+    in property <float> val: 1.0;
+    in property <string> hex: "ffffff";
+    callback pick-color(float, float, float);
+    callback pick-hex(string);
+    in property <[color]> swatches;
+    callback pick-swatch(int);
+    in property <image> wheel-image;
+
+    // Curves: 0 all, 1 red, 2 green, 3 blue
+    in-out property <int> curve-channel;
+    // scope, param id, kind (down, move, up, remove), x, y in 0..1
+    callback curve(string, string, string, float, float);
+
+    // Dialog
+    in property <bool> dialog-open;
+    in property <DialogInfo> dialog;
+    in property <[Param]> dialog-params;
+    in property <string> dialog-error;
+    in property <image> dialog-image;
+    callback dialog-done(string);
+
+    // Background work
+    in property <bool> busy;
+    in property <string> job;
+    in property <float> job-progress;
+    callback cancel-job();
+
+    // Command search
+    in-out property <bool> palette-open;
+    in property <[MenuEntry]> palette;
+    callback palette-search(string);
+
+    // Home
+    in property <[RecentRow]> recent;
+    in property <[RecentRow]> recovered;
+    callback open-recent(int);
+    callback recover(int, bool);
+
+    // Library
+    in property <[SideRow]> places;
+    in property <[[PhotoRow]]> photo-rows;
+    in property <[PhotoRow]> strip;
+    in property <string> library-info;
+    in property <bool> has-photos;
+    in-out property <length> thumb-size: 170px;
+    in property <[Param]> library-params;
+    in property <[Param]> filter-params;
+    callback library-width(length);
+    // id, action (select, toggle, range, open, rate0..5), extra
+    callback photo(int, string);
+    callback place(string);
+
+    // Develop
+    in property <[Param]> develop-params;
+    in property <[SideRow]> presets;
+    in property <[SideRow]> local-masks;
+    in property <[Param]> local-params;
+    in property <bool> can-develop;
+    in property <string> develop-note;
+
+    // Converter
+    in property <[SideRow]> queue;
+    in property <[Param]> convert-params;
+
+    // Settings
+    in property <[SideRow]> settings-pages;
+    in property <[Param]> settings-params;
+    callback settings-search(string);
+}

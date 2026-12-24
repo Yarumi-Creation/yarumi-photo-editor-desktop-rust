@@ -1,0 +1,24 @@
+[package]
+name = "yarumi-project"
+description = "The .yphoto project file"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+yarumi-document.workspace = true
+blake3.workspace = true
+bytemuck.workspace = true
+rayon.workspace = true
+rusqlite.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+zstd.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

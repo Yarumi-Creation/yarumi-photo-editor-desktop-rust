@@ -1,0 +1,16 @@
+// Colours are written by the Rust side when the user changes theme or accent (see app/src/theme.rs).
+export global Theme {
+    in-out property <color> bg: #000000;
+    in-out property <color> panel: #050407;
+    in-out property <color> panel-alt: #0c0a11;
+    in-out property <color> raised: #17131f;
+    in-out property <color> border: #221d2e;
+    in-out property <color> text: #e7e3f0;
+    in-out property <color> text-dim: #9a93a8;
+    in-out property <color> text-faint: #6a6378;
+    in-out property <color> accent: #8b5cf6;
+    in-out property <color> accent-dim: #3b2470;
+    in-out property <color> danger: #e5484d;
+    in-out property <length> fs: 12px;
+    out property <length> fs-small: root.fs - 1px;
+}

@@ -1,0 +1,198 @@
+import { ListView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { Icons } from "icons.slint";
+import { App, Menu, MenuEntry, Param, ToolInfo, LayerRow, Tab, Label, PhotoRow, SideRow, RecentRow, DialogInfo } from "app.slint";
+import { Hint, IconButton, TextButton, KeyActivation, Field } from "widgets.slint";
+import { ParamList } from "params.slint";
+import { EditWorkspace } from "edit.slint";
+import { LibraryWorkspace, DevelopWorkspace } from "photo.slint";
+import { HomeWorkspace, ConvertWorkspace, SettingsWorkspace } from "pages.slint";
+
+export { Theme, App, Hint, Menu, MenuEntry, Param, ToolInfo, LayerRow, Tab, Label, PhotoRow, SideRow, RecentRow, DialogInfo }
+
+component EntryLine inherits Rectangle {
+    in property <MenuEntry> e;
+    callback chosen;
+    height: e.separator ? 7px : 23px;
+    background: ta.has-hover && e.enabled ? Theme.accent-dim : transparent;
+    accessible-role: button;
+    accessible-label: e.label;
+    accessible-enabled: e.enabled;
+    accessible-action-default => { if e.enabled && !e.separator { root.chosen(); } }
+    if e.separator: Rectangle { height: 1px; width: parent.width - 12px; background: Theme.border; }
+    if !e.separator: Text { x: 24px; width: parent.width - 30px - keys.preferred-width - 10px; text: e.label; color: e.enabled ? Theme.text : Theme.text-faint; font-size: Theme.fs; vertical-alignment: center; overflow: elide; }
+    if e.checked: Path { x: 8px; width: 10px; height: 10px; viewbox-width: 16; viewbox-height: 16; commands: "M 3 8.5 L 6.5 12 L 13 4"; stroke: Theme.accent; stroke-width: 1.8px; }
+    keys := Text { x: parent.width - self.preferred-width - 10px; text: e.shortcut; color: Theme.text-faint; font-size: Theme.fs-small; vertical-alignment: center; }
+    ta := TouchArea { enabled: e.enabled && !e.separator; clicked => { root.chosen(); } }
+}
+
+component MenuTitle inherits Rectangle {
+    in property <Menu> menu;
+    width: label.preferred-width + 16px;
+    background: ta.has-hover ? Theme.raised : transparent;
+    border-radius: 3px;
+    border-width: fs.has-focus ? 1px : 0px;
+    border-color: Theme.text;
+    accessible-role: button;
+    accessible-label: menu.title + " menu";
+    accessible-action-default => { popup.show(); }
+    label := Text { text: menu.title; color: Theme.text; font-size: Theme.fs; }
+    ta := TouchArea { clicked => { popup.show(); } }
+    fs := KeyActivation { activated => { popup.show(); } }
+    popup := PopupWindow {
+        y: root.height;
+        width: 270px;
+        height: min(list.preferred-height + 8px, 640px);
+        Rectangle {
+            background: Theme.panel-alt; border-width: 1px; border-color: Theme.accent-dim; border-radius: 4px; clip: true;
+            Flickable {
+                y: 4px; height: parent.height - 8px; content-height: list.preferred-height;
+                list := VerticalLayout { for e in menu.entries: EntryLine { e: e; chosen => { App.command(e.id); } } }
+            }
+        }
+    }
+}
+
+component WorkspaceTab inherits Rectangle {
+    in property <string> id;
+    in property <string> label;
+    property <bool> on: App.workspace == root.id;
+    width: text.preferred-width + 22px;
+    accessible-role: tab;
+    accessible-label: root.label;
+    accessible-checked: root.on;
+    accessible-action-default => { App.command("ws-" + root.id); }
+    text := Text { text: root.label; color: root.on ? Theme.text : (ta.has-hover ? Theme.text : Theme.text-dim); font-size: Theme.fs; font-weight: 600; }
+    Rectangle { y: parent.height - 2px; height: 2px; background: root.on ? Theme.accent : (fs.has-focus ? Theme.text : transparent); }
+    ta := TouchArea { clicked => { App.command("ws-" + root.id); } }
+    fs := KeyActivation { activated => { App.command("ws-" + root.id); } }
+}
+
+component DialogBox inherits Rectangle {
+    background: #000000b0;
+    TouchArea { } // nothing underneath reacts while a question is open
+    FocusScope {
+        init => { self.focus(); }
+        key-pressed(e) => {
+            if e.text == Key.Escape { App.dialog-done("cancel"); return accept; }
+            if e.text == Key.Return && !App.dialog.busy { App.dialog-done("ok"); return accept; }
+            reject
+        }
+        Rectangle {
+            width: App.dialog.width;
+            height: min(parent.height - 60px, App.dialog.height + (App.dialog-image.width > 0 ? 340px : 80px) + (App.dialog-error != "" ? 40px : 0px));
+            background: Theme.panel; border-width: 1px; border-color: Theme.accent-dim; border-radius: 6px; clip: true;
+            accessible-role: groupbox;
+            accessible-label: App.dialog.title;
+            VerticalLayout {
+                Rectangle { height: 36px; background: Theme.panel-alt; Text { x: 14px; width: parent.width - 28px; text: App.dialog.title; color: Theme.text; font-size: Theme.fs + 2px; font-weight: 600; vertical-alignment: center; overflow: elide; } }
+                if App.dialog-image.width > 0: Rectangle { height: 260px; background: Theme.bg; Image { width: parent.width - 16px; height: 250px; source: App.dialog-image; image-fit: contain; } }
+                ParamList {
+                    vertical-stretch: 1; scope: "dialog"; params: App.dialog-params; label-width: 130px;
+                }
+                Text { visible: self.text != ""; height: self.text == "" ? 0px : self.preferred-height + 12px; text: App.dialog-error; color: Theme.danger; font-size: Theme.fs; wrap: word-wrap; horizontal-alignment: center; }
+                Rectangle {
+                    height: 44px;
+                    HorizontalLayout {
+                        padding: 10px; spacing: 8px; alignment: end;
+                        if App.dialog.cancel != "": TextButton { text: App.dialog.cancel; clicked => { App.dialog-done("cancel"); } }
+                        if App.dialog.other != "": TextButton { text: App.dialog.other; clicked => { App.dialog-done("other"); } }
+                        if App.dialog.ok != "": TextButton { text: App.dialog.ok; primary: !App.dialog.danger; danger: App.dialog.danger; enabled: !App.dialog.busy; clicked => { App.dialog-done("ok"); } }
+                    }
+                }
+            }
+        }
+    }
+}
+
+component CommandSearch inherits Rectangle {
+    background: #00000080;
+    TouchArea { clicked => { App.palette-open = false; } }
+    Rectangle {
+        y: 70px; width: 520px; height: 420px; background: Theme.panel; border-width: 1px; border-color: Theme.accent; border-radius: 6px; clip: true;
+        VerticalLayout {
+            padding: 8px; spacing: 6px;
+            Rectangle {
+                height: 30px; background: Theme.bg; border-radius: 3px;
+                if find.text == "": Text { x: 8px; text: "Search commands"; color: Theme.text-faint; font-size: Theme.fs + 1px; }
+                find := TextInput {
+                    x: 8px; width: parent.width - 16px; vertical-alignment: center; single-line: true; color: Theme.text; font-size: Theme.fs + 1px;
+                    accessible-role: text-input; accessible-label: "Search commands";
+                    init => { self.focus(); App.palette-search(""); }
+                    edited => { App.palette-search(self.text); }
+                    accepted => { if App.palette.length > 0 { App.palette-open = false; App.command(App.palette[0].id); } }
+                    key-pressed(e) => { if e.text == Key.Escape { App.palette-open = false; return accept; } reject }
+                }
+            }
+            ListView { for e in App.palette: EntryLine { e: e; chosen => { App.palette-open = false; App.command(e.id); } } }
+        }
+    }
+}
+
+export component MainWindow inherits Window {
+    title: "Yarumi Photo";
+    icon: @image-url("../../../assets/icons/yarumi-photo.png");
+    background: Theme.bg;
+    default-font-size: Theme.fs;
+    preferred-width: 1440px;
+    preferred-height: 900px;
+    min-width: 900px;
+    min-height: 600px;
+    full-screen: App.fullscreen;
+    public function focus-canvas() { keys.focus(); }
+    in-out property <string> hint <=> Hint.text;
+
+    keys := FocusScope {
+        init => { self.focus(); }
+        key-pressed(e) => { App.key(e.text, e.modifiers.shift, e.modifiers.control || e.modifiers.meta, e.modifiers.alt) ? accept : reject }
+        key-released(e) => { App.key-up(e.text); reject }
+        VerticalLayout {
+            if !App.fullscreen: Rectangle {
+                height: 32px;
+                background: Theme.panel;
+                Rectangle { y: parent.height - 1px; height: 1px; background: Theme.border; }
+                HorizontalLayout {
+                    padding-left: 8px; padding-right: 8px;
+                    Path { width: 18px; viewbox-width: 16; viewbox-height: 16; commands: Icons.logo; stroke: Theme.accent; stroke-width: 1.4px; }
+                    Rectangle { width: 6px; }
+                    for m in App.menus: VerticalLayout { padding-top: 4px; padding-bottom: 4px; MenuTitle { menu: m; } }
+                    Rectangle { horizontal-stretch: 1; }
+                    WorkspaceTab { id: "home"; label: "Home"; }
+                    WorkspaceTab { id: "library"; label: "Library"; }
+                    WorkspaceTab { id: "develop"; label: "Develop"; }
+                    WorkspaceTab { id: "edit"; label: "Image Studio"; }
+                    WorkspaceTab { id: "convert"; label: "Convert"; }
+                    WorkspaceTab { id: "settings"; label: "Settings"; }
+                }
+            }
+            Rectangle {
+                vertical-stretch: 1;
+                if App.workspace == "home": HomeWorkspace { width: 100%; height: 100%; }
+                if App.workspace == "library": LibraryWorkspace { width: 100%; height: 100%; }
+                if App.workspace == "develop": DevelopWorkspace { width: 100%; height: 100%; focus-wanted => { keys.focus(); } }
+                if App.workspace == "edit": EditWorkspace { width: 100%; height: 100%; focus-wanted => { keys.focus(); } }
+                if App.workspace == "convert": ConvertWorkspace { width: 100%; height: 100%; }
+                if App.workspace == "settings": SettingsWorkspace { width: 100%; height: 100%; }
+            }
+            if !App.fullscreen: Rectangle {
+                height: 24px;
+                background: Theme.panel-alt;
+                HorizontalLayout {
+                    padding-left: 10px; padding-right: 10px; spacing: 16px;
+                    Text { horizontal-stretch: 1; text: Hint.text != "" ? Hint.text : App.status; color: Theme.text-dim; font-size: Theme.fs-small; vertical-alignment: center; overflow: elide; accessible-role: text; accessible-label: App.status; }
+                    if App.busy: HorizontalLayout {
+                        spacing: 8px;
+                        Text { text: App.job; color: Theme.text; font-size: Theme.fs-small; vertical-alignment: center; }
+                        VerticalLayout { alignment: center; Rectangle { width: 120px; height: 4px; border-radius: 2px; background: Theme.raised; Rectangle { x: 0px; width: parent.width * clamp(App.job-progress, 0, 1); background: Theme.accent; border-radius: 2px; } } }
+                        IconButton { y: 2px; width: 20px; height: 20px; icon: Icons.close; icon-size: 10px; tip: "Stop"; clicked => { App.cancel-job(); } }
+                    }
+                    Text { text: App.doc-info; color: Theme.text-dim; font-size: Theme.fs-small; vertical-alignment: center; }
+                    Text { text: App.zoom-text; color: Theme.text-dim; font-size: Theme.fs-small; vertical-alignment: center; }
+                    Text { text: App.backend; color: Theme.text-faint; font-size: Theme.fs-small; vertical-alignment: center; }
+                }
+            }
+        }
+    }
+    if App.palette-open: CommandSearch { width: 100%; height: 100%; }
+    if App.dialog-open: DialogBox { width: 100%; height: 100%; }
+}

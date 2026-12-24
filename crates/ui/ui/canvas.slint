@@ -1,0 +1,68 @@
+import { Theme } from "theme.slint";
+import { App } from "app.slint";
+
+export component Canvas inherits Rectangle {
+    callback focus-wanted;
+    background: Theme.bg;
+    clip: true;
+    property <length> edge: App.rulers && App.has-document ? 18px : 0px;
+    area := Rectangle {
+        x: root.edge; y: root.edge;
+        width: root.width - root.edge; height: root.height - root.edge;
+        clip: true;
+        init => { App.canvas-size(self.width, self.height); }
+        changed width => { App.canvas-size(self.width, self.height); }
+        changed height => { App.canvas-size(self.width, self.height); }
+        if App.has-document: Image { source: App.canvas; width: 100%; height: 100%; image-fit: fill; }
+        // Before / after: the left part shows the second picture.
+        if App.has-document && App.split < 1.0: Rectangle {
+            x: 0px; y: 0px; width: parent.width * App.split; height: 100%; clip: true;
+            Image { x: 0px; y: 0px; source: App.canvas-b; width: area.width; height: area.height; image-fit: fill; }
+            Rectangle { x: parent.width - 1px; width: 1px; background: Theme.accent; }
+        }
+        if App.has-document && App.guides != "": Path {
+            width: 100%; height: 100%; viewbox-width: self.width / 1px; viewbox-height: self.height / 1px; commands: App.guides; stroke: #3bc9db; stroke-width: 1px;
+        }
+        if App.has-document && App.overlay-fill != "": Path {
+            width: 100%; height: 100%; viewbox-width: self.width / 1px; viewbox-height: self.height / 1px; commands: App.overlay-fill; fill: #000000a0; fill-rule: evenodd;
+        }
+        if App.has-document && App.overlay != "": Path {
+            width: 100%; height: 100%; viewbox-width: self.width / 1px; viewbox-height: self.height / 1px; commands: App.overlay; stroke: #000000b0; stroke-width: 3px;
+        }
+        if App.has-document && App.overlay != "": Path {
+            width: 100%; height: 100%; viewbox-width: self.width / 1px; viewbox-height: self.height / 1px; commands: App.overlay; stroke: white; stroke-width: 1px;
+        }
+        for l in App.labels: Rectangle {
+            x: l.x; y: l.y; width: t.preferred-width + 8px; height: 18px; border-radius: 3px; background: #000000c0;
+            t := Text { text: l.text; color: white; font-size: Theme.fs-small; }
+        }
+        ta := TouchArea {
+            mouse-cursor: App.cursor == "none" ? none : App.cursor == "grab" ? grab : App.cursor == "move" ? move : App.cursor == "text" ? text : crosshair;
+            pointer-event(e) => {
+                if e.kind == PointerEventKind.down { root.focus-wanted(); }
+                App.pointer(e.kind == PointerEventKind.down ? "down" : e.kind == PointerEventKind.up ? "up" : e.kind == PointerEventKind.cancel ? "cancel" : "move",
+                    e.button == PointerEventButton.middle ? "middle" : e.button == PointerEventButton.right ? "right" : "left",
+                    self.mouse-x, self.mouse-y, e.modifiers.shift, e.modifiers.control, e.modifiers.alt);
+            }
+            double-clicked => { App.pointer("double", "left", self.mouse-x, self.mouse-y, false, false, false); }
+            scroll-event(e) => {
+                App.wheel(self.mouse-x, self.mouse-y, e.delta-x, e.delta-y, e.modifiers.shift, e.modifiers.control, e.modifiers.alt);
+                accept
+            }
+            changed has-hover => { if !self.has-hover { App.pointer("leave", "left", 0px, 0px, false, false, false); } }
+        }
+    }
+    if root.edge > 0px: Rectangle {
+        x: 0px; y: 0px; width: 100%; height: 18px; background: Theme.panel-alt; clip: true;
+        for l in App.ruler-x: Text { x: l.x + root.edge + 2px; y: 0px; text: l.text; color: Theme.text-dim; font-size: 9px; }
+        TouchArea { mouse-cursor: ns-resize; clicked => { App.command("guide-h"); } }
+    }
+    if root.edge > 0px: Rectangle {
+        x: 0px; y: 18px; width: 18px; height: root.height - 18px; background: Theme.panel-alt; clip: true;
+        for l in App.ruler-y: Text { x: 1px; y: l.y + 1px; text: l.text; color: Theme.text-dim; font-size: 8px; }
+        TouchArea { mouse-cursor: ew-resize; clicked => { App.command("guide-v"); } }
+    }
+    if root.edge > 0px: Path {
+        width: 100%; height: 100%; viewbox-width: self.width / 1px; viewbox-height: self.height / 1px; commands: App.ruler-path; stroke: Theme.text-faint; stroke-width: 1px;
+    }
+}

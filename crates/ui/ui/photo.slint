@@ -1,0 +1,156 @@
+import { ListView, ScrollView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { Icons } from "icons.slint";
+import { App, PhotoRow } from "app.slint";
+import { Hint, IconButton, TextButton, Panel, PanelTabs } from "widgets.slint";
+import { ParamList, ParamBar } from "params.slint";
+import { SideList } from "side.slint";
+import { Canvas } from "canvas.slint";
+import { HistogramPanel } from "edit.slint";
+
+component PhotoCell inherits Rectangle {
+    in property <PhotoRow> p;
+    in property <bool> small;
+    border-radius: 4px;
+    border-width: p.selected ? 2px : 1px;
+    border-color: p.selected ? Theme.accent : (ta.has-hover ? Theme.text-faint : Theme.border);
+    background: p.selected ? Theme.raised : Theme.panel-alt;
+    accessible-role: list-item;
+    accessible-label: p.name + ", " + p.rating + " stars" + (p.missing ? ", file missing" : "");
+    accessible-item-selected: p.selected;
+    accessible-action-default => { App.photo(p.id, "select"); }
+    Image { x: 4px; y: 4px; width: parent.width - 8px; height: parent.height - (root.small ? 8px : 42px); source: p.thumb; image-fit: contain; opacity: p.flag < 0 ? 0.35 : 1; }
+    if p.missing: Text { y: 8px; text: "File missing"; color: Theme.danger; font-size: Theme.fs-small; font-weight: 700; }
+    ta := TouchArea {
+        pointer-event(e) => { if e.kind == PointerEventKind.down && e.button == PointerEventButton.left { App.photo(p.id, e.modifiers.control ? "toggle" : e.modifiers.shift ? "range" : "select"); } }
+        double-clicked => { App.photo(p.id, "open"); }
+        changed has-hover => { Hint.text = self.has-hover ? p.name + "  " + p.info : ""; }
+    }
+    if !root.small: Text { x: 8px; y: parent.height - 38px; width: parent.width - 16px; text: p.name; color: Theme.text; font-size: Theme.fs-small; overflow: elide; }
+    if !root.small: HorizontalLayout {
+        x: 6px; y: parent.height - 21px; height: 16px; alignment: start;
+        for i in 5: Rectangle {
+            width: 14px;
+            Path { width: 12px; height: 12px; viewbox-width: 16; viewbox-height: 16; commands: Icons.star; stroke: i < p.rating ? Theme.accent : Theme.text-faint; fill: i < p.rating ? Theme.accent : transparent; stroke-width: 1px; }
+            TouchArea { clicked => { App.photo(p.id, "rate" + (p.rating == i + 1 ? 0 : i + 1)); } }
+        }
+    }
+    if !root.small && p.flag > 0: Path { x: parent.width - 22px; y: parent.height - 21px; width: 14px; height: 14px; viewbox-width: 16; viewbox-height: 16; commands: Icons.flag; stroke: Theme.text; stroke-width: 1.2px; }
+    if !root.small && p.edited: Path { x: parent.width - 38px; y: parent.height - 21px; width: 13px; height: 13px; viewbox-width: 16; viewbox-height: 16; commands: Icons.adjust; stroke: Theme.text-dim; stroke-width: 1.2px; }
+    if p.label.alpha > 0: Rectangle { x: 0px; y: parent.height - 4px; height: 4px; background: p.label; border-radius: 2px; }
+}
+
+export component LibraryWorkspace inherits HorizontalLayout {
+    if App.panels: Panel {
+        width: 220px;
+        VerticalLayout {
+            SideList { vertical-stretch: 1; list: "places"; rows: App.places; }
+            VerticalLayout {
+                padding: 8px; spacing: 6px;
+                TextButton { text: "Import photos…"; primary: true; clicked => { App.command("import"); } }
+                TextButton { text: "New album…"; clicked => { App.command("album-new"); } }
+            }
+        }
+    }
+    VerticalLayout {
+        horizontal-stretch: 1;
+        Rectangle { height: 34px; background: Theme.panel; ParamBar { scope: "filter"; params: App.filter-params; } }
+        grid := Rectangle {
+            vertical-stretch: 1;
+            init => { App.library-width(self.width); }
+            changed width => { App.library-width(self.width); }
+            ListView {
+                x: 8px; width: parent.width - 8px;
+                for row in App.photo-rows: HorizontalLayout {
+                    height: App.thumb-size + 28px;
+                    padding: 3px; spacing: 6px; alignment: start;
+                    for p in row: PhotoCell { width: App.thumb-size; p: p; }
+                }
+            }
+            if !App.has-photos: VerticalLayout {
+                alignment: center; spacing: 8px;
+                Text { text: "No photos here"; color: Theme.text; font-size: 18px; horizontal-alignment: center; }
+                Text { text: "Import files or a folder. Photos can stay where they are; the originals are never changed."; color: Theme.text-dim; font-size: Theme.fs; horizontal-alignment: center; }
+            }
+        }
+        Rectangle { height: 24px; background: Theme.panel-alt; Text { x: 10px; text: App.library-info; color: Theme.text-dim; font-size: Theme.fs-small; } }
+    }
+    if App.panels: Panel { width: 292px; ParamList { scope: "photo"; params: App.library-params; } }
+}
+
+export component DevelopWorkspace inherits HorizontalLayout {
+    callback focus-wanted;
+    if App.panels: Panel {
+        width: 220px;
+        VerticalLayout {
+            left := PanelTabs { titles: ["Presets", "History", "Snapshots"]; }
+            if left.current == 0: SideList { vertical-stretch: 1; list: "presets"; rows: App.presets; }
+            if left.current == 1: ListView {
+                vertical-stretch: 1;
+                for h[i] in App.history: Rectangle {
+                    height: 22px;
+                    background: i == App.history-pos ? Theme.accent-dim : (ta.has-hover ? Theme.panel-alt : transparent);
+                    Text { x: 10px; width: parent.width - 14px; text: h; color: i > App.history-pos ? Theme.text-faint : Theme.text; font-size: Theme.fs; vertical-alignment: center; overflow: elide; }
+                    ta := TouchArea { clicked => { App.history-go(i); } }
+                }
+            }
+            if left.current == 2: SideList { vertical-stretch: 1; list: "snapshots"; rows: App.snapshots; }
+            VerticalLayout {
+                padding: 8px; spacing: 6px;
+                if left.current == 0: TextButton { text: "Save as preset…"; enabled: App.can-develop; clicked => { App.command("preset-save"); } }
+                if left.current == 0: TextButton { text: "Import presets or LUT…"; clicked => { App.command("preset-import"); } }
+                if left.current == 2: TextButton { text: "New snapshot"; enabled: App.can-develop; clicked => { App.command("snapshot"); } }
+                HorizontalLayout { spacing: 6px; TextButton { text: "Copy"; enabled: App.can-develop; tip: "Copy the develop settings"; clicked => { App.command("develop-copy"); } } TextButton { text: "Paste"; enabled: App.can-develop; tip: "Paste the develop settings"; clicked => { App.command("develop-paste"); } } }
+            }
+        }
+    }
+    VerticalLayout {
+        horizontal-stretch: 1;
+        Rectangle {
+            height: 34px; background: Theme.panel;
+            HorizontalLayout {
+                padding: 5px; spacing: 6px; alignment: start;
+                TextButton { text: "Before / after"; enabled: App.can-develop; primary: App.split < 1.0; clicked => { App.command("before-after"); } }
+                TextButton { text: "Crop"; enabled: App.can-develop; primary: App.tool == "crop"; clicked => { App.command("tool-crop"); } }
+                TextButton { text: "Straighten"; enabled: App.can-develop; primary: App.tool == "straighten"; clicked => { App.command("tool-straighten"); } }
+                TextButton { text: "White balance picker"; enabled: App.can-develop; primary: App.tool == "wb"; clicked => { App.command("tool-wb"); } }
+                TextButton { text: "Reset"; enabled: App.can-develop; clicked => { App.command("develop-reset"); } }
+                TextButton { text: "Edit in Image Studio"; enabled: App.can-develop; tip: "Layers, painting and text on top; you can come back here at any time"; clicked => { App.command("to-studio"); } }
+                TextButton { text: "Export…"; enabled: App.can-develop; clicked => { App.command("export"); } }
+            }
+        }
+        Rectangle {
+            vertical-stretch: 1;
+            Canvas { width: 100%; height: 100%; focus-wanted => { root.focus-wanted(); } }
+            if !App.can-develop: VerticalLayout {
+                alignment: center; spacing: 10px;
+                Text { text: App.has-document ? "This document has no photo to develop" : "No photo open"; color: Theme.text; font-size: 18px; horizontal-alignment: center; }
+                Text { text: App.develop-note; color: Theme.text-dim; font-size: Theme.fs; horizontal-alignment: center; }
+                HorizontalLayout { alignment: center; spacing: 8px; TextButton { text: "Open a photo…"; primary: true; clicked => { App.command("open-develop"); } } TextButton { text: "Go to the library"; clicked => { App.command("ws-library"); } } }
+            }
+        }
+        if App.strip.length > 0: Rectangle {
+            height: 92px; background: Theme.panel;
+            Flickable {
+                content-width: App.strip.length * 104px + 8px;
+                for p[i] in App.strip: PhotoCell { x: 4px + i * 104px; y: 5px; width: 100px; height: 82px; small: true; p: p; }
+            }
+        }
+    }
+    if App.panels: Panel {
+        width: 310px;
+        VerticalLayout {
+            HistogramPanel {}
+            right := PanelTabs { titles: ["Adjust", "Masks"]; }
+            if right.current == 1: Rectangle { height: 130px; SideList { width: 100%; height: 100%; list: "masks"; rows: App.local-masks; } }
+            if right.current == 1: HorizontalLayout {
+                padding: 6px; spacing: 4px;
+                TextButton { text: "Linear"; enabled: App.can-develop; tip: "Drag on the photo to place a gradient"; clicked => { App.command("local-linear"); } }
+                TextButton { text: "Radial"; enabled: App.can-develop; tip: "Drag on the photo to place an ellipse"; clicked => { App.command("local-radial"); } }
+                TextButton { text: "Brush"; enabled: App.can-develop; tip: "Paint where the change applies"; clicked => { App.command("local-brush"); } }
+                TextButton { text: "Range"; enabled: App.can-develop; tip: "By brightness and colour"; clicked => { App.command("local-range"); } }
+            }
+            ParamList { vertical-stretch: 1; scope: right.current == 0 ? "develop" : "local"; params: right.current == 0 ? App.develop-params : App.local-params; }
+        }
+    }
+}

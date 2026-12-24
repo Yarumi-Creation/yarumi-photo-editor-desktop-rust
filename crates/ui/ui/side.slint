@@ -1,0 +1,34 @@
+import { ListView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { App, SideRow } from "app.slint";
+import { KeyActivation } from "widgets.slint";
+
+// A selectable list of named things; Rust decides what a click, double click or right click means.
+export component SideList inherits ListView {
+    in property <string> list;
+    in property <[SideRow]> rows;
+    for r in root.rows: Rectangle {
+        height: r.header ? 26px : 22px;
+        border-radius: 3px;
+        background: r.selected ? Theme.accent-dim : (ta.has-hover && !r.header ? Theme.panel-alt : transparent);
+        border-width: fs.has-focus ? 1px : 0px;
+        border-color: Theme.text;
+        accessible-role: list-item;
+        accessible-label: r.label;
+        accessible-item-selected: r.selected;
+        accessible-action-default => { App.side(root.list, r.id, "click"); }
+        Text {
+            x: 8px + r.level * 12px; width: parent.width - self.x - count.width - 14px;
+            text: r.label; color: r.header ? Theme.text-dim : Theme.text; font-size: r.header ? Theme.fs-small : Theme.fs; font-weight: r.header ? 700 : 400;
+            overflow: elide; vertical-alignment: center;
+        }
+        count := Text { x: parent.width - self.width - 8px; text: r.count; color: Theme.text-faint; font-size: Theme.fs-small; vertical-alignment: center; }
+        ta := TouchArea {
+            enabled: !r.header;
+            clicked => { App.side(root.list, r.id, "click"); }
+            double-clicked => { App.side(root.list, r.id, "double"); }
+            pointer-event(e) => { if e.kind == PointerEventKind.up && e.button == PointerEventButton.right { App.side(root.list, r.id, "menu"); } }
+        }
+        fs := KeyActivation { enabled: !r.header; activated => { App.side(root.list, r.id, "click"); } }
+    }
+}

@@ -1,0 +1,127 @@
+import { ListView, ScrollView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { Icons } from "icons.slint";
+import { App, RecentRow } from "app.slint";
+import { TextButton, Panel, PanelTabs, Field, KeyActivation } from "widgets.slint";
+import { ParamList } from "params.slint";
+import { SideList } from "side.slint";
+
+component Card inherits Rectangle {
+    in property <string> icon;
+    in property <string> title;
+    in property <string> text;
+    callback clicked;
+    width: 220px;
+    height: 92px;
+    border-radius: 6px;
+    border-width: 1px;
+    border-color: fs.has-focus || ta.has-hover ? Theme.accent : Theme.border;
+    background: ta.has-hover ? Theme.raised : Theme.panel-alt;
+    accessible-role: button;
+    accessible-label: root.title;
+    accessible-action-default => { root.clicked(); }
+    Path { x: 14px; y: 14px; width: 20px; height: 20px; viewbox-width: 16; viewbox-height: 16; commands: root.icon; stroke: Theme.accent; stroke-width: 1.4px; }
+    Text { x: 44px; y: 15px; text: root.title; color: Theme.text; font-size: Theme.fs + 2px; font-weight: 600; }
+    Text { x: 14px; y: 44px; width: parent.width - 28px; text: root.text; color: Theme.text-dim; font-size: Theme.fs-small; wrap: word-wrap; }
+    ta := TouchArea { clicked => { root.clicked(); } }
+    fs := KeyActivation { activated => { root.clicked(); } }
+}
+
+export component HomeWorkspace inherits Rectangle {
+    background: Theme.bg;
+    ScrollView {
+        content-width: self.visible-width;
+        content-height: box.preferred-height;
+        box := VerticalLayout {
+            width: parent.visible-width;
+            padding: 36px;
+            spacing: 22px;
+            alignment: start;
+            HorizontalLayout {
+                alignment: start; spacing: 14px;
+                Path { width: 40px; height: 40px; viewbox-width: 16; viewbox-height: 16; commands: Icons.logo; stroke: Theme.accent; stroke-width: 2px; }
+                VerticalLayout {
+                    alignment: center;
+                    Text { text: "Yarumi Photo"; color: Theme.text; font-size: 24px; font-weight: 700; }
+                    Text { text: "Version " + App.version; color: Theme.text-faint; font-size: Theme.fs-small; }
+                }
+            }
+            HorizontalLayout {
+                alignment: start; spacing: 12px;
+                Card { icon: Icons.plus; title: "New image"; text: "A blank canvas in 8, 16 or 32 bits"; clicked => { App.command("new"); } }
+                Card { icon: Icons.folder; title: "Open"; text: "A picture, camera RAW file or project"; clicked => { App.command("open"); } }
+                Card { icon: Icons.star; title: "Library"; text: "Organise, rate and develop photos"; clicked => { App.command("ws-library"); } }
+                Card { icon: Icons.swap; title: "Convert files"; text: "Change format, size or colour of many pictures"; clicked => { App.command("ws-convert"); } }
+            }
+            if App.recovered.length > 0: Rectangle {
+                border-radius: 6px; border-width: 1px; border-color: Theme.accent; background: Theme.panel-alt;
+                VerticalLayout {
+                    padding: 14px; spacing: 8px;
+                    Text { text: "Unsaved work from last time"; color: Theme.text; font-size: Theme.fs + 2px; font-weight: 600; }
+                    for r[i] in App.recovered: HorizontalLayout {
+                        spacing: 8px;
+                        Text { text: r.name + "  —  " + r.info; color: Theme.text; font-size: Theme.fs; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                        TextButton { text: "Open"; primary: true; clicked => { App.recover(i, true); } }
+                        TextButton { text: "Discard"; clicked => { App.recover(i, false); } }
+                    }
+                }
+            }
+            if App.recent.length > 0: Text { text: "Recent"; color: Theme.text; font-size: Theme.fs + 2px; font-weight: 600; }
+            if App.recent.length > 0: Rectangle {
+                property <int> columns: max(1, floor(self.width / 182px));
+                height: ceil(App.recent.length / self.columns) * 172px;
+                for r[i] in App.recent: Rectangle {
+                    x: mod(i, parent.columns) * 182px; y: floor(i / parent.columns) * 172px;
+                    width: 170px; height: 160px; border-radius: 4px; border-width: 1px;
+                    border-color: rta.has-hover || rfs.has-focus ? Theme.accent : Theme.border; background: Theme.panel-alt;
+                    accessible-role: button; accessible-label: "Open " + r.name; accessible-action-default => { App.open-recent(i); }
+                    Image { x: 5px; y: 5px; width: 160px; height: 110px; source: r.thumb; image-fit: contain; }
+                    Text { x: 8px; y: 120px; width: 154px; text: r.name; color: Theme.text; font-size: Theme.fs; overflow: elide; }
+                    Text { x: 8px; y: 138px; width: 154px; text: r.info; color: Theme.text-faint; font-size: Theme.fs-small; overflow: elide; }
+                    rta := TouchArea { clicked => { App.open-recent(i); } }
+                    rfs := KeyActivation { activated => { App.open-recent(i); } }
+                }
+            }
+        }
+    }
+}
+
+export component ConvertWorkspace inherits HorizontalLayout {
+    VerticalLayout {
+        horizontal-stretch: 1;
+        Rectangle {
+            height: 34px; background: Theme.panel;
+            HorizontalLayout {
+                padding: 5px; spacing: 6px; alignment: start;
+                TextButton { text: "Add files…"; primary: true; clicked => { App.command("convert-add"); } }
+                TextButton { text: "Add folder…"; clicked => { App.command("convert-folder"); } }
+                TextButton { text: "Clear"; clicked => { App.command("convert-clear"); } }
+                TextButton { text: "Retry failed"; clicked => { App.command("convert-retry"); } }
+            }
+        }
+        Rectangle {
+            vertical-stretch: 1; background: Theme.bg;
+            SideList { width: 100%; height: 100%; list: "queue"; rows: App.queue; }
+            if App.queue.length == 0: VerticalLayout {
+                alignment: center; spacing: 8px;
+                Text { text: "Nothing to convert yet"; color: Theme.text; font-size: 18px; horizontal-alignment: center; }
+                Text { text: "Add pictures or a folder. Results go to a folder you choose; source files are never changed."; color: Theme.text-dim; font-size: Theme.fs; horizontal-alignment: center; }
+            }
+        }
+    }
+    Panel { width: 340px; ParamList { scope: "convert"; params: App.convert-params; label-width: 110px; } }
+}
+
+export component SettingsWorkspace inherits HorizontalLayout {
+    Panel {
+        width: 220px;
+        VerticalLayout {
+            VerticalLayout { padding: 8px; Field { placeholder: "Search settings"; label: "Search settings"; live: true; accepted(t) => { App.settings-search(t); } } }
+            SideList { vertical-stretch: 1; list: "settings"; rows: App.settings-pages; }
+        }
+    }
+    Rectangle {
+        horizontal-stretch: 1; background: Theme.bg;
+        ParamList { x: 12px; width: min(parent.width - 24px, 720px); height: 100%; scope: "settings"; params: App.settings-params; label-width: 220px; }
+    }
+}

@@ -1,0 +1,19 @@
+[package]
+name = "yarumi-gpu"
+description = "GPU and software canvas renderers"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+yarumi-document.workspace = true
+bytemuck.workspace = true
+half.workspace = true
+pollster.workspace = true
+rayon.workspace = true
+tracing.workspace = true
+wgpu.workspace = true
+
+[lints]
+workspace = true
