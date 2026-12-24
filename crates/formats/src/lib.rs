@@ -143,6 +143,16 @@ pub fn load(path: &Path) -> Result<Loaded, FormatError> {
     decode(&std::fs::read(path)?, format_for(path))
 }
 
+/// Size in pixels from the header alone.
+pub fn dimensions(path: &Path) -> Option<(u32, u32)> {
+    ImageReader::open(path)
+        .ok()?
+        .with_guessed_format()
+        .ok()?
+        .into_dimensions()
+        .ok()
+}
+
 pub fn load_bytes(data: &[u8]) -> Result<Loaded, FormatError> {
     decode(data, None)
 }

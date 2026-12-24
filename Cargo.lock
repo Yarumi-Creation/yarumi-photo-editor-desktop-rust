@@ -6944,6 +6944,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "yarumi-library"
+version = "0.1.0"
+dependencies = [
+ "blake3",
+ "roxmltree",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.24",
+ "yarumi-develop",
+ "yarumi-document",
+ "yarumi-formats",
+]
+
+[[package]]
+name = "yarumi-merge"
+version = "0.1.0"
+dependencies = [
+ "rayon",
+ "yarumi-document",
+]
+
+[[package]]
 name = "yarumi-photo"
 version = "0.1.0"
 dependencies = [
