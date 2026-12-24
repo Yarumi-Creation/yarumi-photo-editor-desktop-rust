@@ -1913,13 +1913,12 @@ impl App {
         // Coverage and pixels in layer coordinates.
         let cover = pt.stroke.coverage();
         let inner = cover.bounds();
-        let (live, base) = (d.ed.doc().clone(), d.ed.committed().clone());
-        let tiles = |doc: &Document| {
-            doc.layer(id)
-                .and_then(|l| l.source_tiles().cloned())
-                .unwrap_or_default()
-        };
-        let (now, old) = (tiles(&live), tiles(&base));
+        let base = d.ed.committed().clone();
+        let old = base
+            .layer(id)
+            .and_then(|l| l.source_tiles().cloned())
+            .unwrap_or_default();
+        let (dx, dy) = self.tool.clone_off.unwrap_or_default();
         let off = base.layer(id).map_or((0, 0), |l| l.offset);
         let (fill, uid, depth) = (self.tool.id == "spot-heal", d.uid, base.depth);
         if inner.is_empty() {
@@ -1940,7 +1939,8 @@ impl App {
                 let new = if fill {
                     retouch::fill(&before, &mask)
                 } else {
-                    retouch::heal(&before, &now.to_raster(area), &mask)
+                    // The untouched source, not the painted stroke: that one has no difference left at its border.
+                    retouch::heal(&before, &old.to_raster(area.offset(dx, dy)), &mask)
                 };
                 let mut t = old.clone();
                 let patch = TileMap::generate(depth, area, |x, y| {

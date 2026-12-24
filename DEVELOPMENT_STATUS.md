@@ -21,7 +21,7 @@ Nobody has used the program for daily work yet.
 | 15 adjustment layers, `.cube` tables included | test, partly window |
 | 21 live filters, 8 layer styles | test, partly window |
 | Brush, pencil, mixer, eraser: tips, jitter, texture, smoothing, symmetry, pen pressure for size and opacity | test, brush in window; pressure is code |
-| Clone, heal, spot removal, patch, red eye, smudge, blur, sharpen, dodge, burn, sponge, fill from surroundings | test, partly window |
+| Clone, heal, spot removal, patch, red eye, smudge, blur, sharpen, dodge, burn, sponge, fill from surroundings | test; clone, heal, spot removal, patch and smudge in window |
 | Selections: rectangle, ellipse, lassos, wand, quick selection, colour and brightness range, grow, shrink, border, soften, saved ones | test, partly window |
 | Transform, perspective, crop, straighten, resize, canvas size | test, partly window |
 | Text, shapes, paths, SVG in and out | test, partly window |
@@ -32,12 +32,12 @@ Nobody has used the program for daily work yet.
 | Library: import, ratings, flags, labels, keywords, search, albums, duplicates, similar photos, sidecars, missing files, backup | test, partly window |
 | Converter: many files, presets, names, retry | window |
 | HDR, panorama, focus stack, average | test; HDR and panorama in window |
-| Plugins in a sandbox | test |
+| Plugins in a sandbox | test, window (the example plugin) |
 | AI models as ONNX files | test with a tiny network; no real model was tried |
 | Dropping files and folders on the window (not on Wayland) | code |
 | Command search, own shortcuts, themes, text size, settings | window |
 | Software drawing without a graphics card | test (same result as the card), window |
-| Installer, uninstaller, packages, updater | CI, see below |
+| Installer, uninstaller, packages, updater | run on Windows by hand; CI for the rest, see below |
 
 ## Limits you will meet
 
