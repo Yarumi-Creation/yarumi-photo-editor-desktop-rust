@@ -762,6 +762,10 @@ impl Editor {
     pub fn mark_saved(&mut self) {
         self.saved = Some(self.committed().clone());
     }
+    /// Saving failed after all: the document counts as changed.
+    pub fn mark_unsaved(&mut self) {
+        self.saved = None;
+    }
     pub fn is_modified(&self) -> bool {
         !self.saved.as_ref().is_some_and(|s| Arc::ptr_eq(s, self.committed()))
     }

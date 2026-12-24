@@ -1,0 +1,20 @@
+[package]
+name = "yarumi-extend"
+description = "Extensions for Yarumi Photo: sandboxed WebAssembly filters and local ONNX models"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+yarumi-document.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tract-onnx = { version = "0.23.12", default-features = false }
+wasmi = { version = "2.0.6", default-features = false, features = ["std", "stable", "validate", "auto-dispatch"] }
+
+[dev-dependencies]
+wat = "1"
+
+[lints]
+workspace = true

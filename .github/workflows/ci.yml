@@ -1,0 +1,85 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  fmt:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+      - run: cargo fmt --all -- --check
+
+  build-test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - name: Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libfontconfig1-dev libxkbcommon-dev libxkbcommon-x11-0 libwayland-dev pkg-config mesa-vulkan-drivers xvfb x11-utils imagemagick
+          # Mesa's processor-only Vulkan driver stands in for a graphics card.
+          echo "YARUMI_REQUIRE_GPU=1" >> "$GITHUB_ENV"
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo test --workspace --locked
+      - run: cargo build --workspace --release --locked
+      # Shows that the window opens and reads a file it is given, not how it behaves on a real desktop.
+      - name: Open the window on a virtual display
+        if: runner.os == 'Linux'
+        run: |
+          export DISPLAY=:99 YARUMI_PHOTO_DATA="$RUNNER_TEMP/data"
+          Xvfb :99 -screen 0 1440x900x24 & sleep 2
+          ./target/release/yarumi-photo assets/icons/yarumi-photo-1024.png > window.log 2>&1 & app=$!
+          sleep 12
+          import -window root window.png || true
+          xwininfo -root -tree > windows.txt || true
+          cat window.log
+          kill -0 $app
+          grep -i "yarumi photo" windows.txt
+          grep "Opened yarumi-photo-1024" window.log
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Linux' && always()
+        with:
+          name: window-screenshot
+          path: window.png
+          if-no-files-found: ignore
+
+  example-plugin:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - run: |
+          cd examples/plugin-fade
+          cargo build --release --target wasm32-unknown-unknown
+          cp target/wasm32-unknown-unknown/release/fade.wasm .
+      - run: cargo test -p yarumi-extend -- --ignored
+
+  dependencies:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      # Known vulnerabilities, licences and sources; see deny.toml.
+      - uses: EmbarkStudios/cargo-deny-action@v2

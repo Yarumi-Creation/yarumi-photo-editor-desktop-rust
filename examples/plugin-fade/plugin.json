@@ -1,0 +1,9 @@
+{
+  "api": 1,
+  "name": "Fade",
+  "version": "1.0",
+  "author": "Yarumi Creation",
+  "description": "Lifts the blacks and lowers the whites, like an old print.",
+  "wasm": "fade.wasm",
+  "params": [{ "label": "Amount", "min": 0, "max": 1, "default": 0.3 }]
+}

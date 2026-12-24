@@ -1,0 +1,350 @@
+name: Package
+
+# Builds every package and checks each one installs and starts (`yarumi-photo --version`):
+#   Windows: setup.exe and portable .zip (with yarumi-photo-install.exe, the terminal installer)
+#   Linux:   portable .tar.gz (with bin/yarumi-photo-install), AppImage, .deb, .rpm, Arch .pkg.tar.zst, Flatpak
+# A v* tag also makes a DRAFT release with all of them plus SHA256SUMS; publishing it is a person's decision.
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+
+      # Optional signing: store a code-signing certificate's thumbprint in the repository secrets and
+      # import the certificate in an earlier step; without it the build is unsigned.
+      - name: Build package and setup
+        shell: pwsh
+        env:
+          YARUMI_SIGN_CERT_THUMBPRINT: ${{ secrets.YARUMI_SIGN_CERT_THUMBPRINT }}
+          YARUMI_SIGN_TIMESTAMP_URL: ${{ secrets.YARUMI_SIGN_TIMESTAMP_URL }}
+        run: ./scripts/package-windows.ps1
+
+      - name: Install, run and uninstall the setup
+        shell: pwsh
+        run: |
+          $setup = (Get-ChildItem dist -Filter "*-setup.exe").FullName
+          $dir = Join-Path $env:RUNNER_TEMP "Yarumi Photo Test"
+          # Shell integration is exercised too: the runner is thrown away afterwards.
+          $p = Start-Process $setup -ArgumentList '--silent', '--dir', "`"$dir`"" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "setup failed ($($p.ExitCode))" }
+          foreach ($f in 'yarumi-photo.exe', 'yarumi-photo-uninstall.exe', 'yarumi-photo-install.txt') {
+            if (-not (Test-Path (Join-Path $dir $f))) { throw "$f missing after install" }
+          }
+          $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Yarumi Photo'
+          if ((Get-ItemProperty $key).InstallLocation -ne $dir) { throw 'Apps entry missing' }
+          $lnk = Join-Path ([Environment]::GetFolderPath('Programs')) 'Yarumi Photo.lnk'
+          if (-not (Test-Path $lnk)) { throw 'Start menu shortcut missing' }
+          # The installed app starts with only its own DLLs.
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+          $v = Start-Process (Join-Path $dir 'yarumi-photo.exe') -ArgumentList '--version' -Wait -PassThru -NoNewWindow
+          if ($v.ExitCode -ne 0) { throw "installed yarumi-photo.exe --version failed ($($v.ExitCode))" }
+          $u = Start-Process (Join-Path $dir 'yarumi-photo-uninstall.exe') -ArgumentList '--silent' -Wait -PassThru
+          if ($u.ExitCode -ne 0) { throw "uninstall failed ($($u.ExitCode))" }
+          # The real removal runs from a %TEMP% copy once the installed uninstaller has exited.
+          $deadline = (Get-Date).AddSeconds(60)
+          while ((Test-Path $dir) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 500 }
+          if (Test-Path $dir) { throw 'install folder still there after uninstall' }
+          if (Test-Path $key) { throw 'Apps entry still there after uninstall' }
+          if (Test-Path $lnk) { throw 'Start menu shortcut still there after uninstall' }
+          Write-Host 'Install, launch and uninstall OK'
+
+      - name: Terminal installer from the portable zip
+        shell: pwsh
+        run: |
+          $zip = (Get-ChildItem dist -Filter "*.zip").FullName
+          Expand-Archive $zip (Join-Path $env:RUNNER_TEMP portable)
+          $cli = (Get-ChildItem (Join-Path $env:RUNNER_TEMP portable) -Recurse -Filter yarumi-photo-install.exe).FullName
+          $dir = Join-Path $env:RUNNER_TEMP "Yarumi Photo CLI"
+          & $cli --dir $dir -y; if ($LASTEXITCODE) { throw "install failed" }
+          & (Join-Path $dir 'yarumi-photo.exe') --version | Out-Host; if ($LASTEXITCODE) { throw "--version failed" }
+          & $cli --uninstall --dir $dir -y; if ($LASTEXITCODE) { throw "uninstall failed" }
+          if (Test-Path $dir) { throw 'folder still there' }
+          if (Test-Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Yarumi Photo') { throw 'Apps entry left' }
+
+      - name: Update through the window
+        shell: powershell
+        run: |
+          Expand-Archive (Get-ChildItem dist -Filter *.zip).FullName "$env:RUNNER_TEMP\update-src"
+          $dir = Join-Path $env:RUNNER_TEMP 'Yarumi Photo Update'
+          & "$env:RUNNER_TEMP\update-src\yarumi-photo-install.exe" -y --no-shell-integration --dir $dir
+          ./scripts/test-update.ps1 -Dir $dir -Package (Get-ChildItem dist -Filter *.zip).FullName
+
+      # The one-line installer, in Windows PowerShell as most people will run it, from a release served on this computer.
+      - name: One-line installer (install.ps1)
+        shell: powershell
+        run: |
+          $server = Start-Process python -ArgumentList 'scripts/fake-release.py', '9.0.0', (Get-ChildItem dist -Filter *.zip).FullName -PassThru -WindowStyle Hidden
+          Start-Sleep 5
+          $env:YARUMI_REPO_URL = 'http://127.0.0.1:8765'
+          $env:YARUMI_VERSION = '9.0.0'
+          Get-Content install.ps1 -Raw | iex
+          Stop-Process -Id $server.Id
+          $dir = Join-Path $env:LOCALAPPDATA 'Programs\Yarumi Photo'
+          if (Get-ChildItem $dir -Filter *.zip) { throw 'the download was installed too' }
+          $v = Start-Process (Join-Path $dir 'yarumi-photo.exe') -ArgumentList '--version' -Wait -PassThru -NoNewWindow
+          if ($v.ExitCode -ne 0) { throw "--version failed ($($v.ExitCode))" }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: yarumi-photo-windows-x64
+          path: |
+            dist/*-setup.exe
+            dist/*.zip
+          if-no-files-found: error
+
+  linux:
+    # 22.04 keeps the glibc requirement low (2.35), so the AppImage and tar.gz run on most distributions.
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build dependencies, appimagetool
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libfontconfig1-dev libxkbcommon-dev libwayland-dev libxkbcommon-x11-0 patchelf pkg-config rpm
+          curl -fsSL -o "$RUNNER_TEMP/appimagetool" https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+          chmod +x "$RUNNER_TEMP/appimagetool"
+          echo "APPIMAGETOOL=$RUNNER_TEMP/appimagetool" >> "$GITHUB_ENV"
+          # No FUSE on the runner: AppImages unpack themselves instead.
+          echo "APPIMAGE_EXTRACT_AND_RUN=1" >> "$GITHUB_ENV"
+
+      - name: Build packages
+        run: ./scripts/package-linux.sh
+
+      - name: Terminal installer from the tar.gz
+        run: |
+          mkdir "$RUNNER_TEMP/portable"
+          tar -xzf dist/*-linux-x86_64.tar.gz -C "$RUNNER_TEMP/portable"
+          cli=$(echo "$RUNNER_TEMP"/portable/*/bin/yarumi-photo-install)
+          "$cli" -y
+          dir="$HOME/.local/opt/yarumi-photo"
+          data="$HOME/.local/share"
+          test -f "$dir/yarumi-photo-install.txt"
+          test -f "$data/applications/io.github.Yarumi_Creation.YarumiPhoto.desktop"
+          test -f "$data/icons/hicolor/256x256/apps/io.github.Yarumi_Creation.YarumiPhoto.png"
+          "$HOME/.local/bin/yarumi-photo" --version
+          "$cli" --uninstall -y
+          test ! -e "$dir" && test ! -e "$HOME/.local/bin/yarumi-photo"
+          test ! -e "$data/applications/io.github.Yarumi_Creation.YarumiPhoto.desktop"
+          echo "CLI install, launch and uninstall OK"
+
+      - name: Update through the window
+        run: |
+          sudo apt-get install -y xvfb x11-utils xdotool imagemagick mesa-vulkan-drivers
+          "$RUNNER_TEMP"/portable/*/bin/yarumi-photo-install -y
+          bash scripts/test-update.sh dist/*-linux-x86_64.tar.gz
+          "$HOME/.local/bin/yarumi-photo" --version
+          "$HOME/.local/opt/yarumi-photo/bin/yarumi-photo-install" --uninstall -y
+
+      # The one-line installer from a pipe, as people will run it, from a release served on this computer.
+      - name: One-line installer (install.sh)
+        run: |
+          python3 scripts/fake-release.py 9.0.0 dist/*-linux-x86_64.tar.gz & server=$!
+          sleep 5
+          export YARUMI_REPO_URL=http://127.0.0.1:8765
+          cat install.sh | sh
+          "$HOME/.local/bin/yarumi-photo" --version
+          "$HOME/.local/opt/yarumi-photo/bin/yarumi-photo-install" --uninstall -y
+          test ! -e "$HOME/.local/opt/yarumi-photo"
+          if YARUMI_VERSION=9.9.9 sh install.sh; then echo "a missing version must fail"; exit 1; fi
+          kill $server
+
+      - name: AppImage and .deb
+        run: |
+          ./dist/*.AppImage --version
+          sudo apt-get install -y ./dist/*.deb
+          yarumi-photo --version
+          sudo apt-get remove -y yarumi-photo
+          test ! -e /opt/yarumi-photo
+
+      # A virtual display with software rendering: shows that the window opens and reads a file it is given,
+      # not how it behaves on a real desktop.
+      - name: Open the window on a virtual display
+        run: |
+          sudo apt-get install -y xvfb x11-utils imagemagick mesa-vulkan-drivers
+          export DISPLAY=:99
+          Xvfb :99 -screen 0 1440x900x24 & sleep 2
+          ./dist/*.AppImage assets/icons/yarumi-photo-1024.png > window.log 2>&1 & app=$!
+          sleep 20
+          import -window root window.png || true
+          xwininfo -root -tree > windows.txt || true
+          cat window.log
+          kill -0 $app
+          grep -i 'yarumi photo' windows.txt
+          grep 'Opened yarumi-photo-1024' window.log
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: linux-window
+          path: |
+            window.png
+            window.log
+            update.png
+          if-no-files-found: ignore
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: yarumi-photo-linux-x86_64
+          path: |
+            dist/*.tar.gz
+            dist/*.AppImage
+            dist/*.deb
+            dist/*.rpm
+          if-no-files-found: error
+
+  macos:
+    strategy:
+      matrix:
+        os: [macos-latest, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: ./scripts/package-macos.sh
+      - name: Start the app from the disk image
+        run: |
+          hdiutil attach dist/*.dmg -mountpoint "$RUNNER_TEMP/image"
+          "$RUNNER_TEMP/image/Yarumi Photo.app/Contents/MacOS/yarumi-photo" --version
+          hdiutil detach "$RUNNER_TEMP/image"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: yarumi-photo-${{ matrix.os }}
+          path: |
+            dist/*.dmg
+            dist/*.zip
+          if-no-files-found: error
+
+  sbom:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-cyclonedx
+      - run: |
+          cargo cyclonedx --manifest-path crates/app/Cargo.toml --format json --target all
+          mkdir out && cp crates/app/*.cdx.json out/yarumi-photo-sbom.cdx.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: yarumi-photo-sbom
+          path: out/*
+          if-no-files-found: error
+
+  fedora:
+    needs: linux
+    runs-on: ubuntu-latest
+    container: fedora:latest
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          name: yarumi-photo-linux-x86_64
+      - name: Install the .rpm and start it
+        run: |
+          dnf install -y ./*.rpm
+          yarumi-photo --version
+          dnf remove -y yarumi-photo
+          test ! -e /opt/yarumi-photo
+
+  arch:
+    needs: linux
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v5
+        with:
+          name: yarumi-photo-linux-x86_64
+          path: dist
+      - name: Build the package with makepkg, install and start it
+        run: |
+          pacman -Syu --noconfirm --needed base-devel
+          useradd -m builder
+          mkdir /build && cp packaging/arch/PKGBUILD dist/*-linux-x86_64.tar.gz /build/
+          sum=$(sha256sum dist/*-linux-x86_64.tar.gz | cut -d' ' -f1)
+          sed -i "s/^sha256sums=.*/sha256sums=('$sum')/" /build/PKGBUILD
+          chown -R builder /build
+          # makepkg checks the runtime dependencies; install them as root first.
+          pacman -S --noconfirm --needed $(bash -c 'source /build/PKGBUILD; echo "${depends[@]}"')
+          su builder -c "cd /build && makepkg --noconfirm"
+          pacman -U --noconfirm /build/*.pkg.tar.zst
+          yarumi-photo --version
+          pacman -R --noconfirm yarumi-photo-bin
+          test ! -e /opt/yarumi-photo
+          mkdir -p out && cp /build/*.pkg.tar.zst /build/PKGBUILD out/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: yarumi-photo-arch
+          path: out/*
+          if-no-files-found: error
+
+  flatpak:
+    needs: linux
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/flathub-infra/flatpak-github-actions:freedesktop-24.08
+      options: --privileged
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v5
+        with:
+          name: yarumi-photo-linux-x86_64
+          path: dist
+      - run: cp dist/*-linux-x86_64.tar.gz packaging/flatpak/yarumi-photo-linux.tar.gz
+      - uses: flatpak/flatpak-github-actions/flatpak-builder@v6
+        with:
+          bundle: yarumi-photo-x86_64.flatpak
+          manifest-path: packaging/flatpak/io.github.Yarumi_Creation.YarumiPhoto.yml
+          cache: false
+          upload-artifact: false
+      - name: Install the bundle and start it
+        run: |
+          flatpak install --user -y --noninteractive yarumi-photo-x86_64.flatpak
+          flatpak run io.github.Yarumi_Creation.YarumiPhoto --version
+      - uses: actions/upload-artifact@v4
+        with:
+          name: yarumi-photo-flatpak
+          path: yarumi-photo-x86_64.flatpak
+          if-no-files-found: error
+
+  release:
+    permissions:
+      contents: write
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [windows, linux, macos, sbom, fedora, arch, flatpak]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v5
+        with:
+          pattern: yarumi-photo-* # not the linux-window screenshot
+          path: release-files
+          merge-multiple: true
+      - name: Draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd release-files
+          sha256sum -- * > SHA256SUMS
+          cat SHA256SUMS
+          # The section of the changelog for this version.
+          awk -v v="${GITHUB_REF_NAME#v}" '/^## /{on=index($0,v)>0;next} on' ../CHANGELOG.md > notes.md
+          mv notes.md ../notes.md
+          gh release create "$GITHUB_REF_NAME" --draft --title "Yarumi Photo $GITHUB_REF_NAME" --notes-file ../notes.md -- *

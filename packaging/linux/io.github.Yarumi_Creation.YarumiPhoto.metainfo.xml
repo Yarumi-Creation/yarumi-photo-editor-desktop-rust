@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- AppStream metadata (software centres, Flatpak). AppStream requires this file itself to be under a
+     permissive licence (CC0); no project_license is declared because Yarumi Photo's licence is not chosen yet. -->
+<component type="desktop-application">
+  <id>io.github.Yarumi_Creation.YarumiPhoto</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <name>Yarumi Photo</name>
+  <summary>Native photo editor and photo library</summary>
+  <developer id="io.github.yarumi_creation">
+    <name>Yarumi Creation</name>
+  </developer>
+  <description>
+    <p>
+      Yarumi Photo is a native photo editor written in Rust: layers, masks and adjustments in 8, 16 and 32 bits, RAW
+      developing without changing the originals, a photo library, HDR, panorama and focus merging, and batch conversion.
+    </p>
+  </description>
+  <launchable type="desktop-id">io.github.Yarumi_Creation.YarumiPhoto.desktop</launchable>
+  <url type="homepage">https://github.com/Yarumi-Creation/yarumi-photo-editor-desktop-rust</url>
+  <url type="bugtracker">https://github.com/Yarumi-Creation/yarumi-photo-editor-desktop-rust/issues</url>
+  <categories>
+    <category>Graphics</category>
+    <category>Photography</category>
+  </categories>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="0.1.0" date="2026-12-24">
+      <description><p>First version.</p></description>
+    </release>
+  </releases>
+</component>

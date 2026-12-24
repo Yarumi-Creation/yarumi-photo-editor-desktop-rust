@@ -73,7 +73,7 @@ pub struct Filter {
     pub format: Option<String>,
     pub camera: Option<String>,
     pub lens: Option<String>,
-    /// Inclusive, like "2025:06:01".
+    /// Inclusive, like "2025-06-01".
     pub from: Option<String>,
     pub to: Option<String>,
     pub iso: Option<(i64, i64)>,
@@ -276,6 +276,18 @@ impl Library {
             .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
             .collect::<rusqlite::Result<_>>()?;
         Ok(v)
+    }
+    /// Add many photos at once; returns the new ones.
+    pub fn add_many(&self, list: &[Scanned], source: &str) -> Result<Vec<i64>> {
+        // Dropping an unfinished transaction rolls it back.
+        let t = self.db.unchecked_transaction()?;
+        let batch = self.new_import(source)?;
+        let mut ids = Vec::new();
+        for s in list {
+            ids.extend(self.add(s, batch)?);
+        }
+        t.commit()?;
+        Ok(ids)
     }
     pub fn has_hash(&self, hash: &str) -> Result<bool> {
         Ok(self

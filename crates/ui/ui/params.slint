@@ -1,7 +1,7 @@
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { App, Param } from "app.slint";
-import { Hint, Field, Choice, Check, TextButton, KeyActivation } from "widgets.slint";
+import { Hint, Field, Choice, Check, TextButton, KeyActivation, Picker } from "widgets.slint";
 
 component Slider inherits HorizontalLayout {
     in property <string> scope;
@@ -197,6 +197,8 @@ export component ParamLine inherits VerticalLayout {
     if p.kind == "button": TextButton { text: p.label; enabled: p.enabled; primary: p.value > 0.5; tip: p.text; clicked => { App.param(root.scope, p.id, 1, "", true); } }
     if p.kind == "note": Text { text: p.label; color: Theme.text-dim; font-size: Theme.fs-small; wrap: word-wrap; }
     if p.kind == "curve": Curve { scope: root.scope; p: root.p; }
+    // Hue in `value`, saturation in `min`, brightness in `max`; reported back as hue and "saturation,brightness".
+    if p.kind == "picker": Picker { hue: p.value; sat: p.min; val: p.max; changed-to(h, s, v) => { App.param(root.scope, p.id, h, s + "," + v, false); } }
     if p.kind == "wheel": Wheel { scope: root.scope; p: root.p; }
 }
 

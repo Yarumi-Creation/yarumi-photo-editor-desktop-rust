@@ -1,0 +1,28 @@
+# Flatpak of the prebuilt Linux bundle (dist/yarumi-photo-<version>-linux-x86_64.tar.gz from
+# scripts/package-linux.sh). Build: flatpak-builder --user --install build-dir <this file>
+# The release workflow copies the tar.gz next to this file as yarumi-photo-linux.tar.gz first.
+id: io.github.Yarumi_Creation.YarumiPhoto
+runtime: org.freedesktop.Platform
+runtime-version: '24.08'
+sdk: org.freedesktop.Sdk
+command: yarumi-photo
+finish-args:
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+  # Photos and projects live anywhere in the home folder.
+  - --filesystem=home
+  # Used only by "Look for a newer version".
+  - --share=network
+modules:
+  - name: yarumi-photo
+    buildsystem: simple
+    build-commands:
+      - mkdir -p /app/bin /app/lib /app/share
+      - install -m755 bin/yarumi-photo /app/bin/yarumi-photo
+      - cp -a lib/. /app/lib/
+      - cp -a share/. /app/share/
+    sources:
+      - type: archive
+        path: yarumi-photo-linux.tar.gz

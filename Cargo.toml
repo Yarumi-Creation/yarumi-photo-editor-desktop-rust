@@ -18,13 +18,16 @@ yarumi-vector = { path = "crates/vector" }
 yarumi-develop = { path = "crates/develop" }
 yarumi-library = { path = "crates/library" }
 yarumi-merge = { path = "crates/merge" }
+yarumi-extend = { path = "crates/extend" }
 yarumi-ui = { path = "crates/ui" }
 
 cosmic-text = "0.19.0"
 kurbo = "0.13.2"
 # The version Slint uses, so it is built once.
 resvg = "0.49.0"
+embed-resource = "3.0.12"
 rfd = "0.18.0"
+arboard = "3.7.0"
 directories = "6.0.0"
 open = "5.4.5"
 roxmltree = "0.21"
@@ -48,7 +51,7 @@ tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 # Slint 1.19 shares textures with wgpu 29/30 only (feature unstable-wgpu-30); keep wgpu on 30.
 wgpu = "30.0.2"
 pollster = "0.4"
-slint = { version = "=1.19.1", features = ["unstable-wgpu-30", "renderer-femtovg-wgpu"] }
+slint = { version = "=1.19.1", features = ["unstable-wgpu-30", "renderer-femtovg-wgpu", "raw-window-handle-06"] }
 slint-build = "=1.19.1"
 
 [workspace.lints.rust]
@@ -71,6 +74,9 @@ opt-level = 3
 opt-level = 3
 
 [profile.dev.package.yarumi-merge]
+opt-level = 3
+
+[profile.dev.package.yarumi-extend]
 opt-level = 3
 
 [profile.dev.package.yarumi-vector]

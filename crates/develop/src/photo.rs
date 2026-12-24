@@ -95,7 +95,7 @@ fn raw_info(md: &rawler::decoders::RawMetadata) -> PhotoInfo {
         aperture: e.fnumber.as_ref().and_then(rational),
         shutter: e.exposure_time.as_ref().and_then(rational),
         focal: e.focal_length.as_ref().and_then(rational),
-        taken: e.date_time_original.clone(),
+        taken: e.date_time_original.as_deref().and_then(exif_info::date),
         ..Default::default()
     }
 }

@@ -64,6 +64,12 @@ pub fn from_file(path: &Path) -> Option<PhotoInfo> {
     Reader::new().read_from_container(&mut f).ok().map(|e| from_exif(&e))
 }
 
+/// "2024:05:06 07:08:09" as cameras write it, to a form that sorts and reads normally.
+pub fn date(s: &str) -> Option<String> {
+    let (d, t) = s.trim_matches(['\0', ' ']).split_once(' ')?;
+    (d.len() == 10 && t.len() == 8 && !d.starts_with("0000")).then(|| format!("{} {t}", d.replace(':', "-")))
+}
+
 fn from_exif(e: &exif::Exif) -> PhotoInfo {
     let get = |t| e.get_field(t, In::PRIMARY);
     let text = |t| match &get(t)?.value {
@@ -97,12 +103,7 @@ fn from_exif(e: &exif::Exif) -> PhotoInfo {
         focal: num(Tag::FocalLength),
         taken: text(Tag::DateTimeOriginal)
             .or_else(|| text(Tag::DateTime))
-            .and_then(|s| {
-                // "2024:05:06 07:08:09" to a form that sorts and reads normally.
-                let (d, t) = s.split_once(' ')?;
-                (d.len() == 10 && t.len() == 8 && !d.starts_with("0000"))
-                    .then(|| format!("{} {t}", d.replace(':', "-")))
-            }),
+            .and_then(|s| date(&s)),
         gps: degrees(Tag::GPSLatitude, Tag::GPSLatitudeRef, "S").zip(degrees(
             Tag::GPSLongitude,
             Tag::GPSLongitudeRef,

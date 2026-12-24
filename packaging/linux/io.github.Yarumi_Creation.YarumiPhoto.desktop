@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Yarumi Photo
+GenericName=Photo Editor
+Comment=Native photo editor and photo library
+Exec=yarumi-photo %F
+Icon=io.github.Yarumi_Creation.YarumiPhoto
+Terminal=false
+Categories=Graphics;Photography;2DGraphics;RasterGraphics;
+Keywords=photo;image;editor;raw;develop;library;
+StartupWMClass=yarumi-photo

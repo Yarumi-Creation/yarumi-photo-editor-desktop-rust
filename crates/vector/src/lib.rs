@@ -191,25 +191,57 @@ pub fn render(source: &Source, clip: Rect, depth: Depth) -> Result<TileMap, Stri
     Ok(draw(&parts, depth))
 }
 
-/// The outline of a text or shape layer in canvas coordinates (selections, vector masks, SVG).
-pub fn path_of(source: &Source) -> Option<BezPath> {
-    let mut p = match source.kind.as_str() {
-        TEXT => text::outlines(&serde_json::from_value(source.spec.clone()).ok()?).path,
-        SHAPE => serde_json::from_value::<ShapeSpec>(source.spec.clone()).ok()?.path(),
-        _ => return None,
-    };
-    let m = source.xform.0;
-    if m[6] == 0.0 && m[7] == 0.0 && m[8] != 0.0 {
-        p.apply_affine(Affine::new([m[0], m[3], m[1], m[4], m[2], m[5]].map(|v| v / m[8])));
-        return Some(p);
+/// The path after a transform; perspective turns curves into short lines.
+pub fn moved(p: &BezPath, m: &Mat3) -> BezPath {
+    let a = m.0;
+    if a[6] == 0.0 && a[7] == 0.0 && a[8] != 0.0 {
+        return Affine::new([a[0], a[3], a[1], a[4], a[2], a[5]].map(|v| v / a[8])) * p.clone();
     }
     let mut out = BezPath::new();
-    for l in flatten(&p, &source.xform) {
+    for l in flatten(p, m) {
         out.move_to((l[0][0] as f64, l[0][1] as f64));
         l[1..].iter().for_each(|q| out.line_to((q[0] as f64, q[1] as f64)));
         out.close_path();
     }
-    Some(out)
+    out
+}
+
+/// Change every colour of a text or shape layer, for converting documents.
+pub fn recolor(source: &mut Source, f: impl Fn([f32; 3]) -> [f32; 3]) {
+    let one = |c: &mut Rgba| {
+        let n = f([c[0], c[1], c[2]]);
+        c[..3].copy_from_slice(&n);
+    };
+    let paint = |p: &mut Paint| match p {
+        Paint::Solid(c) => one(c),
+        Paint::Gradient { start, end, .. } => {
+            one(start);
+            one(end);
+        }
+    };
+    if source.kind == TEXT
+        && let Ok(mut s) = serde_json::from_value::<TextSpec>(source.spec.clone())
+    {
+        paint(&mut s.fill);
+        s.stroke.iter_mut().for_each(|s| one(&mut s.color));
+        source.spec = serde_json::to_value(s).unwrap_or_default();
+    } else if source.kind == SHAPE
+        && let Ok(mut s) = serde_json::from_value::<ShapeSpec>(source.spec.clone())
+    {
+        s.fill.iter_mut().for_each(paint);
+        s.stroke.iter_mut().for_each(|s| one(&mut s.color));
+        source.spec = serde_json::to_value(s).unwrap_or_default();
+    }
+}
+
+/// The outline of a text or shape layer in canvas coordinates (selections, vector masks, SVG).
+pub fn path_of(source: &Source) -> Option<BezPath> {
+    let p = match source.kind.as_str() {
+        TEXT => text::outlines(&serde_json::from_value(source.spec.clone()).ok()?).path,
+        SHAPE => serde_json::from_value::<ShapeSpec>(source.spec.clone()).ok()?.path(),
+        _ => return None,
+    };
+    Some(moved(&p, &source.xform))
 }
 
 #[cfg(test)]

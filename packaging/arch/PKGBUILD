@@ -1,0 +1,37 @@
+# Arch Linux package of the prebuilt Linux bundle from the GitHub release (AUR-style "-bin" package).
+# Build: makepkg -si   (the release workflow fills in the checksum)
+pkgname=yarumi-photo-bin
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="Native photo editor and photo library"
+arch=('x86_64')
+url="https://github.com/Yarumi-Creation/yarumi-photo-editor-desktop-rust"
+# Yarumi Photo's own licence is not chosen yet (see THIRD_PARTY_NOTICES.md).
+license=('unknown')
+depends=('glibc' 'gcc-libs' 'fontconfig' 'freetype2' 'libxkbcommon' 'wayland' 'libx11' 'libxcursor' 'libxi' 'hicolor-icon-theme')
+optdepends=('vulkan-icd-loader: drawing on the graphics card'
+            'vulkan-driver: drawing on the graphics card'
+            'xdg-desktop-portal: file dialogs')
+provides=('yarumi-photo')
+conflicts=('yarumi-photo')
+options=('!strip' '!debug')
+source=("yarumi-photo-${pkgver}-linux-x86_64.tar.gz::${url}/releases/download/v${pkgver}/yarumi-photo-${pkgver}-linux-x86_64.tar.gz")
+sha256sums=('SKIP')
+
+package() {
+    local src="${srcdir}/yarumi-photo-${pkgver}-linux-x86_64"
+    local id=io.github.Yarumi_Creation.YarumiPhoto
+    install -d "${pkgdir}/opt/yarumi-photo" "${pkgdir}/usr/bin"
+    cp -a "${src}/bin" "${src}/lib" "${pkgdir}/opt/yarumi-photo/"
+    # The per-user installer is for the portable folder, not for the system package.
+    rm -f "${pkgdir}/opt/yarumi-photo/bin/yarumi-photo-install" "${pkgdir}/opt/yarumi-photo/bin/yarumi-photo-uninstall"
+    ln -s /opt/yarumi-photo/bin/yarumi-photo "${pkgdir}/usr/bin/yarumi-photo"
+    install -Dm644 "${src}/share/applications/${id}.desktop" "${pkgdir}/usr/share/applications/${id}.desktop"
+    for s in 128 256; do
+        install -Dm644 "${src}/share/icons/hicolor/${s}x${s}/apps/${id}.png" \
+            "${pkgdir}/usr/share/icons/hicolor/${s}x${s}/apps/${id}.png"
+    done
+    install -Dm644 "${src}/share/metainfo/${id}.metainfo.xml" "${pkgdir}/usr/share/metainfo/${id}.metainfo.xml"
+    install -d "${pkgdir}/usr/share/doc/yarumi-photo"
+    cp -a "${src}/share/doc/yarumi-photo/." "${pkgdir}/usr/share/doc/yarumi-photo/"
+}
