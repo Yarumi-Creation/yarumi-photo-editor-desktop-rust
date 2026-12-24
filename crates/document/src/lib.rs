@@ -6,14 +6,18 @@
 
 pub mod adjust;
 pub mod blend;
+pub mod brush;
 pub mod composite;
 pub mod edit;
 pub mod effects;
 pub mod layer;
 pub mod paint;
+pub mod pigment;
 pub mod plane;
+pub mod presets;
 pub mod retouch;
 pub mod select;
+pub mod steady;
 pub mod tile;
 pub mod transform;
 
