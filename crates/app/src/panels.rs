@@ -281,11 +281,16 @@ fn layer_rows(a: &mut App) -> Vec<LayerRow> {
     let mut out = Vec::new();
     let mut hidden_below: Option<usize> = None;
     let mut keep = std::collections::BTreeSet::new();
+    let away = App::other_pages(&doc);
     for (level, l) in doc.walk() {
         if hidden_below.is_some_and(|h| level > h) {
             continue;
         }
         hidden_below = None;
+        if away.contains(&l.id) {
+            hidden_below = Some(level);
+            continue;
+        }
         let open = !d.folded.contains(&l.id);
         if !open {
             hidden_below = Some(level);
@@ -485,6 +490,7 @@ impl App {
         let n: usize = id.parse().unwrap_or(0);
         self.dirty.panels = true;
         match (list, what) {
+            ("pages", _) => self.go_page(n),
             ("channels", "click") if n < 10 => {
                 let Some(d) = self.d() else { return };
                 let doc = d.doc().clone();
@@ -657,6 +663,17 @@ pub fn fonts() -> &'static [String] {
     &F
 }
 
+pub fn font_choice(id: &str, font: &str) -> Param {
+    let i = fonts().iter().position(|f| f.eq_ignore_ascii_case(font));
+    p::choice(id, "Font", fonts(), i.unwrap_or(0))
+}
+pub fn font_at(v: f32) -> String {
+    match v as usize {
+        0 => String::new(),
+        i => fonts()[i.min(fonts().len() - 1)].clone(),
+    }
+}
+
 fn properties(a: &App) -> (String, Vec<Param>) {
     let Some(d) = a.d() else { return Default::default() };
     let Some(l) = d.layer() else {
@@ -710,6 +727,12 @@ fn properties(a: &App) -> (String, Vec<Param>) {
             v.push(p::color("g-end", "To", a.doc_to_screen(rgb(g.end))));
             v.push(p::percent("g-end-a", "Opacity", g.end[3]));
             v.push(p::note("Drag with the Gradient tool to move it."));
+        }
+        LayerKind::Derived { source, .. } if App::comic_params(source).is_some() => {
+            if let Some((t, list)) = App::comic_params(source) {
+                title = t.into();
+                v.extend(list);
+            }
         }
         LayerKind::Derived { source, .. } if source.kind == TEXT => {
             title = "Text".into();
@@ -983,6 +1006,9 @@ impl App {
                     _ => return,
                 }
                 self.exec_merged(Command::SetGradient(l.id, g), &key, done);
+            }
+            LayerKind::Derived { source, .. } if id.starts_with("c-") => {
+                self.comic_param(l.id, source, id, value, text, color, done)
             }
             LayerKind::Derived { source, .. } if source.kind == TEXT => {
                 self.text_param(l.id, source, id, value, text, color, done)

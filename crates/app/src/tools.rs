@@ -61,6 +61,8 @@ pub const TOOLS: &[Tool] = &[
     t!("eraser" "Eraser" "E" "M 6 13.5 L 2 9.5 L 9 2.5 L 14 7.5 L 8 13.5 Z M 5 6.5 L 10 11.5 M 8 13.5 L 14 13.5" "Makes pixels transparent."),
     t!("gradient" "Gradient" "G" "M 2 3 L 14 3 L 14 13 L 2 13 Z M 5 3 L 5 13 M 7.5 3 L 7.5 13 M 9.3 3 L 9.3 13 M 10.6 3 L 10.6 13 M 11.6 3 L 11.6 13" "Drag from the first colour to the second."),
     t!("bucket" "Paint bucket" "G" "M 7 2 L 13 8 L 7.5 13.5 L 2 8 Z M 2 8 L 13 8 M 14 10 Q 15.5 13 14 13.5 Q 12.5 13 14 10" "Fills the area that looks like the clicked point."),
+    t!("enclose" "Enclose and fill" "" "M 8 2 Q 14 2 14 8 Q 14 14 8 14 Q 2 14 2 8 Q 2 4 5 2.6 M 5.5 8 L 8 5.5 L 10.5 8 L 8 10.5 Z" "Draw around line art: every closed area inside is filled."),
+    t!("recolor" "Colour replacement" "" "M 3 13 L 9 7 M 8 4 L 12 8 L 14 6 Q 15 4 13.5 2.5 Q 12 1 10 2 Z M 2 3 L 6 3 M 4 1 L 4 5" "Paints your colour over the colour you start on; light and shade stay."),
     t!("clone" "Clone stamp" "S" "M 3 14 L 13 14 M 3 11.5 L 13 11.5 L 13 9.5 L 9.5 9.5 Q 9 7 10.5 5 Q 10.5 2 8 2 Q 5.5 2 5.5 5 Q 7 7 6.5 9.5 L 3 9.5 Z" "Alt+click where to copy from, then paint."),
     t!("heal" "Healing brush" "J" "M 2.5 9 L 9 2.5 L 13.5 7 L 7 13.5 Z M 8 6 L 8 10 M 6 8 L 10 8" "Alt+click a clean spot, then paint; texture is copied and colour adapted."),
     t!("spot-heal" "Spot removal" "J" "M 8 3 Q 13 3 13 8 Q 13 13 8 13 Q 3 13 3 8 Q 3 3 8 3 M 8 6 L 8 10 M 6 8 L 10 8" "Paint over a flaw; it is replaced with matching surroundings."),
@@ -68,6 +70,11 @@ pub const TOOLS: &[Tool] = &[
     t!("red-eye" "Red eye" "J" "M 1.5 8 Q 8 2 14.5 8 Q 8 14 1.5 8 M 8 6 Q 10 6 10 8 Q 10 10 8 10 Q 6 10 6 8 Q 6 6 8 6" "Paint over the red pupils."),
     t!("smudge" "Smudge" "" "M 3 13 Q 4 9 8 8 L 12 3 Q 14 3 13 5 L 9.5 10 Q 7 13 3 13" "Drags colours along."),
     t!("warp" "Warp" "" "M 2 4 Q 6 1 8 4 Q 10 7 14 4 M 2 8 Q 6 5 8 8 Q 10 11 14 8 M 2 12 Q 6 9 8 12 Q 10 15 14 12" "Push, grow, shrink or twist the picture under the brush."),
+    t!("mesh" "Bend with a net" "" "M 2 3 Q 8 1 14 3 M 2 8 Q 8 6 14 8 M 2 13 Q 8 11 14 13 M 2 3 L 2 13 M 8 2 L 8 12 M 14 3 L 14 13" "Drag the points of the net. Enter applies, Esc cancels."),
+    t!("tiles" "Place tiles" "" "M 2 2 L 7 2 L 7 7 L 2 7 Z M 9 2 L 14 2 L 14 7 L 9 7 Z M 2 9 L 7 9 L 7 14 L 2 14 Z M 11.5 9 L 11.5 14 M 9 11.5 L 14 11.5" "Places the tile chosen in the Studio panel; Alt+click takes the one that is there."),
+    t!("panel-cut" "Panel knife" "" "M 2 2 L 14 2 L 14 14 L 2 14 Z M 1 11 L 15 5" "Drag a line through a comic panel to divide it. Shift keeps it level or upright."),
+    t!("bubble" "Speech bubble" "" "M 8 2 Q 14.5 2 14.5 6.5 Q 14.5 11 8 11 L 4 14.5 L 5 10.5 Q 1.5 9.5 1.5 6.5 Q 1.5 2 8 2" "Drag a bubble; drag the end of its tail to point it."),
+    t!("board" "References" "" "M 2 3 L 10 3 L 10 10 L 2 10 Z M 6 6 L 14 6 L 14 13 L 6 13 Z" "Drag a reference to move it, a corner to scale it, with Ctrl to turn it."),
     t!("blur" "Blur" "" "M 8 2 Q 13 8 12.5 10.5 Q 11.5 14 8 14 Q 4.5 14 3.5 10.5 Q 3 8 8 2" "Softens details under the brush."),
     t!("sharpen" "Sharpen" "" "M 8 2 L 13.5 13 L 2.5 13 Z" "Strengthens details under the brush."),
     t!("dodge" "Dodge" "O" "M 9.5 8 Q 9.5 11 6 11 Q 2.5 11 2.5 7.5 Q 2.5 4 6 4 Q 9.5 4 9.5 8 M 9 10 L 14 14" "Lightens."),
@@ -98,6 +105,7 @@ const PAINTING: &[&str] = &[
     "spot-heal",
     "red-eye",
     "smudge",
+    "recolor",
     "warp",
     "blur",
     "sharpen",
@@ -183,6 +191,18 @@ pub enum Drag {
         from: P,
         points: Vec<[f64; 2]>,
     },
+    /// A point of the bending net.
+    Net(usize),
+    /// The end of a speech bubble's tail.
+    Tail,
+    Tiles,
+    Board {
+        i: usize,
+        /// 0 moves, 1 scales, 2 turns.
+        part: u8,
+        from: P,
+        was: Box<yarumi_document::layer::Reference>,
+    },
     Handle(usize),
     Node {
         i: usize,
@@ -215,6 +235,7 @@ pub struct State {
     pub opts: BTreeMap<String, f32>,
     pub drag: Drag,
     pub frame: Option<Frame>,
+    pub bend: Option<crate::fills::Bend>,
     poly: Vec<P>,
     pen: Vec<Node>,
     /// Last pointer position in window units, if over the canvas.
@@ -242,6 +263,7 @@ impl Default for State {
             opts: BTreeMap::new(),
             drag: Drag::None,
             frame: None,
+            bend: None,
             poly: Vec::new(),
             pen: Vec::new(),
             at: None,
@@ -273,6 +295,9 @@ const OPTIONS: &[(&str, f32)] = &[
     ("aligned", 1.0),
     ("pick-size", 1.0),
     ("follow", 1.0),
+    ("mesh-cells", 3.0),
+    ("fill-scale", 24.0),
+    ("panel-gap", 24.0),
 ];
 
 impl State {
@@ -282,7 +307,7 @@ impl State {
             .copied()
             .unwrap_or_else(|| OPTIONS.iter().find(|o| o.0 == id).map_or(0.0, |o| o.1))
     }
-    fn on(&self, id: &str) -> bool {
+    pub fn on(&self, id: &str) -> bool {
         self.opt(id) > 0.5
     }
     /// Use another tool until [`App::release`].
@@ -383,8 +408,10 @@ const PAINT_TOOLS: &[&str] = &[
     "eraser",
     "smudge",
     "mixer",
+    "recolor",
     "eyedropper",
     "bucket",
+    "enclose",
     "gradient",
     "lasso",
     "polygon-lasso",
@@ -393,12 +420,17 @@ const PAINT_TOOLS: &[&str] = &[
     "move",
     "transform",
     "warp",
+    "mesh",
     "line",
     "rect",
     "ellipse",
     "polygon",
     "pen",
     "text",
+    "bubble",
+    "panel-cut",
+    "tiles",
+    "board",
     "guide",
     "hand",
     "zoom",
@@ -442,6 +474,21 @@ pub fn params(a: &App) -> Vec<Param> {
     let feather = || p::slider("feather", "Soft edge", t.opt("feather"), 0.0, 200.0, 0.0, 0);
     let tolerance = || p::slider("tolerance", "Tolerance", t.opt("tolerance"), 0.0, 100.0, 20.0, 0);
     let all = || p::toggle("all", "All layers", t.on("all"));
+    let layers: Vec<(LayerId, String)> = a.d().map_or(Vec::new(), |d| {
+        let list = d.doc().walk();
+        list.iter().map(|(_, l)| (l.id, l.name.clone())).collect()
+    });
+    // Line art may sit on any layer, whichever is painted on.
+    let look = || {
+        let now = t.opt("all") as LayerId;
+        let at = match now {
+            0 | 1 => now as usize,
+            n => layers.iter().position(|l| l.0 + 2 == n).map_or(1, |i| i + 2),
+        };
+        let names = ["This layer", "All layers"].into_iter().map(String::from);
+        let more = layers.iter().map(|l| format!("Reference: {}", l.1));
+        p::choice("look", "Look at", names.chain(more), at)
+    };
     let id = t.id.as_str();
     match id {
         "move" => {
@@ -483,11 +530,53 @@ pub fn params(a: &App) -> Vec<Param> {
             v.push(p::toggle("clear", "Fade to transparent", t.on("clear")));
             v.push(p::toggle("as-layer", "As its own layer", t.on("as-layer")));
         }
-        "bucket" => v.extend([
-            tolerance(),
-            p::toggle("contiguous", "Connected only", t.on("contiguous")),
-            all(),
-        ]),
+        "recolor" => v.push(tolerance()),
+        "bucket" | "enclose" => {
+            v.push(tolerance());
+            if id == "bucket" {
+                v.push(p::toggle("contiguous", "Connected only", t.on("contiguous")));
+            }
+            v.push(p::slider("gap", "Close gaps", t.opt("gap"), 0.0, 40.0, 0.0, 0));
+            v.push(p::slider("grow", "Expand", t.opt("grow"), -10.0, 20.0, 0.0, 0));
+            v.push(look());
+            v.push(p::choice(
+                "fill-with",
+                "With",
+                crate::fills::FILLS,
+                t.opt("fill-with") as usize,
+            ));
+            if t.opt("fill-with") > 1.0 {
+                v.push(p::slider(
+                    "fill-scale",
+                    "Repeat, pixels",
+                    t.opt("fill-scale"),
+                    2.0,
+                    400.0,
+                    24.0,
+                    0,
+                ));
+            }
+        }
+        "mesh" => {
+            v.push(p::slider(
+                "mesh-cells",
+                "Points",
+                t.opt("mesh-cells"),
+                1.0,
+                10.0,
+                3.0,
+                0,
+            ));
+            v.push(p::button("apply", "Apply"));
+            v.push(p::button("cancel", "Cancel"));
+        }
+        "bubble" => v.push(p::choice(
+            "balloon",
+            "Shape",
+            yarumi_vector::comic::Balloon::ALL.iter().map(|b| b.1),
+            t.opt("balloon") as usize,
+        )),
+        "panel-cut" => v.push(p::slider("panel-gap", "Gap", t.opt("panel-gap"), 0.0, 200.0, 24.0, 0)),
         "text" => v.push(p::slider("text-size", "Size", t.opt("text-size"), 4.0, 500.0, 64.0, 0)),
         "rect" | "ellipse" | "polygon" | "pen" | "line" => {
             if id != "line" {
@@ -707,10 +796,10 @@ pub fn inscribed(w: f64, h: f64, deg: f64) -> P {
     (w * k, h * k)
 }
 
-fn round(p: P) -> (i32, i32) {
+pub fn round(p: P) -> (i32, i32) {
     (p.0.floor() as i32, p.1.floor() as i32)
 }
-fn poly(points: &[P], canvas: Rect) -> Plane {
+pub fn poly(points: &[P], canvas: Rect) -> Plane {
     select::polygon(
         &[points.iter().map(|p| [p.0 as f32, p.1 as f32]).collect()],
         canvas,
@@ -764,11 +853,15 @@ impl App {
         if self.tool.frame.as_ref().is_some_and(|f| f.quad != f.start) {
             self.tool_apply();
         }
+        if self.tool.bend.is_some() {
+            self.end_bend(true);
+        }
         self.tool_cancel();
         self.tool.id = id.into();
         match id {
             "crop" => self.begin_crop(),
             "transform" => self.begin_transform(),
+            "mesh" => self.begin_bend(),
             _ => {}
         }
         let cursor = match id {
@@ -801,6 +894,22 @@ impl App {
             match id {
                 "apply" => return self.tool_apply(),
                 "cancel" => return self.tool_cancel_frame(),
+                "look" => {
+                    let n = v as usize;
+                    let l = n.checked_sub(2).and_then(|n| {
+                        let d = self.d()?;
+                        d.doc().walk().get(n).map(|l| l.1.id + 2)
+                    });
+                    self.tool
+                        .opts
+                        .insert("all".into(), l.unwrap_or(n.min(1) as LayerId) as f32);
+                    return;
+                }
+                "mesh-cells" => {
+                    self.tool.opts.insert(id.into(), v);
+                    self.end_bend(false);
+                    return self.begin_bend();
+                }
                 "flip-h" | "flip-v" => {
                     if let Some(f) = &mut self.tool.frame {
                         let q = f.quad;
@@ -839,7 +948,7 @@ impl App {
 
     /// The whole picture as pixels, kept until the document changes.
     fn picture(&mut self) -> Option<Arc<Raster>> {
-        let doc = self.d()?.doc().clone();
+        let doc = self.d()?.seen();
         if let Some((k, r)) = &self.tool.picture
             && Arc::ptr_eq(k, &doc)
         {
@@ -850,25 +959,9 @@ impl App {
         Some(r)
     }
 
-    /// Pixels to judge by: everything, or only the active layer.
-    fn source_picture(&self) -> Option<impl FnOnce() -> Raster + Send + 'static> {
-        let d = self.d()?;
-        let (doc, all, l) = (d.doc().clone(), self.tool.on("all"), d.active());
-        Some(move || {
-            match l
-                .and_then(|l| doc.layer(l))
-                .filter(|_| !all)
-                .and_then(|l| Some((l.offset, l.tiles()?)))
-            {
-                Some((o, t)) => t.to_raster(doc.canvas().offset(-o.0, -o.1)),
-                None => flatten(&doc),
-            }
-        })
-    }
-
     pub fn color_at(&self, p: P, size: i32) -> Option<[f32; 4]> {
         let d = self.d()?;
-        let doc = d.preview.as_ref().map_or(d.doc(), |p| &p.doc);
+        let doc = &d.preview.as_ref().map_or_else(|| d.seen(), |p| p.doc.clone());
         let k = doc.width as f64 / d.shown_size().0;
         let (x, y) = round((p.0 * k, p.1 * k));
         let r = Rect::new(x - size / 2, y - size / 2, x + size / 2 + 1, y + size / 2 + 1).intersect(&doc.canvas());
@@ -950,8 +1043,8 @@ impl App {
             if ["clone", "heal"].contains(&id.as_str()) {
                 (self.tool.clone_from, self.tool.clone_off) = (Some(p), None);
                 self.say("Source set");
-            } else if let Some(c) = self.color_at(p, 1) {
-                self.set_fg(self.doc_to_screen([c[0], c[1], c[2]]));
+            } else {
+                self.pick_near(p);
             }
             return;
         }
@@ -994,7 +1087,7 @@ impl App {
             }
             "move" => self.begin_move(p, ctrl),
             "rect-select" | "ellipse-select" | "gradient" | "rect" | "ellipse" | "polygon" | "line" | "measure"
-            | "straighten" | "local-linear" | "local-radial" => {
+            | "panel-cut" | "straighten" | "local-linear" | "local-radial" => {
                 if let Some(i) = self.local_handle(p) {
                     self.tool.drag = i;
                     return;
@@ -1016,6 +1109,7 @@ impl App {
                     self.tool.drag = Drag::Path(vec![p]);
                 }
             }
+            "enclose" => self.tool.drag = Drag::Path(vec![p]),
             "lasso" | "quick-select" => {
                 self.tool
                     .opts
@@ -1061,13 +1155,22 @@ impl App {
                     move |a, plane| a.select("Magic wand", plane, op),
                 );
             }
-            "bucket" => self.bucket(p),
+            "bucket" => self.bucket(p, None),
+            "mesh" => self.bend_down(p),
+            "tiles" => {
+                self.place_tile(p, alt);
+                if !alt {
+                    self.tool.drag = Drag::Tiles;
+                }
+            }
+            "bubble" => self.bubble_down(p),
+            "board" => self.board_down(p, ctrl),
             "text" => self.place_text(p),
             "pen" => self.pen_down(p),
             "eyedropper" => {
                 let n = [1, 3, 5, 11][(self.tool.opt("pick-size") as usize).min(3)];
-                if let Some(c) = self.color_at(p, n) {
-                    let c = self.doc_to_screen([c[0], c[1], c[2]]);
+                let own = self.color_at(p, n).map(|c| self.doc_to_screen([c[0], c[1], c[2]]));
+                if let Some(c) = self.reference_color(p).or(own) {
                     if alt {
                         self.bg = c
                     } else {
@@ -1140,7 +1243,7 @@ impl App {
                 let d = sub(p, from);
                 if shift {
                     *to = match self.tool.id.as_str() {
-                        "line" | "gradient" | "measure" => {
+                        "line" | "gradient" | "measure" | "panel-cut" => {
                             let a = (d.1.atan2(d.0) / (PI / 4.0)).round() * PI / 4.0;
                             let l = d.0.hypot(d.1);
                             (from.0 + a.cos() * l, from.1 + a.sin() * l)
@@ -1203,6 +1306,13 @@ impl App {
                 }
             }
             Drag::Assist { .. } => self.guide_drag(p, shift),
+            Drag::Net(i) => {
+                let i = *i;
+                self.bend_drag(i, p);
+            }
+            Drag::Tail => self.drag_tail(p, false),
+            Drag::Tiles => self.place_tile(p, false),
+            Drag::Board { .. } => self.board_drag(p, shift),
             Drag::Handle(h) => {
                 let h = *h;
                 self.move_local_handle(h, p, false);
@@ -1256,6 +1366,8 @@ impl App {
                     "gradient" if !small => self.gradient(from, to),
                     "straighten" if !small => self.straighten(from, to),
                     "rect" | "ellipse" | "polygon" | "line" if !small => self.place_figure(from, to, alt),
+                    "panel-cut" if !small => self.cut_panels(from, to),
+                    "bubble" if !small => self.place_bubble(from, to),
                     _ => {}
                 }
             }
@@ -1290,6 +1402,11 @@ impl App {
                         move |a, plane| a.select("Quick selection", plane, op),
                     );
                 }
+                "enclose" => {
+                    if v.len() > 2 {
+                        self.bucket(v[0], Some(v));
+                    }
+                }
                 name if v.len() > 2 => {
                     let label = if name == "patch" { "Area to patch" } else { "Lasso" };
                     self.select(label, poly(&v, canvas), op);
@@ -1310,6 +1427,18 @@ impl App {
             Drag::Assist { .. } => {
                 if let Some(d) = self.dm() {
                     d.ed.commit("Move guide");
+                }
+            }
+            Drag::Net(_) => self.preview_bend(),
+            Drag::Tail => self.drag_tail(p, true),
+            Drag::Tiles => {
+                if let Some(d) = self.dm() {
+                    d.ed.commit("Place tiles");
+                }
+            }
+            Drag::Board { .. } => {
+                if let Some(d) = self.dm() {
+                    d.ed.commit("Move reference");
                 }
             }
             Drag::Handle(h) => self.move_local_handle(h, p, true),
@@ -1383,8 +1512,15 @@ impl App {
         }
     }
     pub fn pick_at(&mut self, x: f64, y: f64) {
-        if let Some(c) = self.pos(x, y).and_then(|p| self.color_at(p, 1)) {
-            self.set_fg(self.doc_to_screen([c[0], c[1], c[2]]));
+        if let Some(p) = self.pos(x, y) {
+            self.pick_near(p);
+        }
+    }
+    /// The colour seen at a place, on a reference or in the picture.
+    fn pick_near(&mut self, p: P) {
+        let own = self.color_at(p, 1).map(|c| self.doc_to_screen([c[0], c[1], c[2]]));
+        if let Some(c) = self.reference_color(p).or(own) {
+            self.set_fg(c);
         }
     }
 
@@ -1393,6 +1529,7 @@ impl App {
         self.tool.drag = Drag::None;
         self.tool.poly.clear();
         self.tool.pen.clear();
+        self.tool.bend = None;
         let was = self.tool.frame.take();
         if let Some(d) = self.dm() {
             d.ed.cancel_live();
@@ -1406,10 +1543,17 @@ impl App {
         self.dirty.panels = true;
     }
     fn tool_cancel_frame(&mut self) {
+        if self.tool.bend.is_some() {
+            return self.escape();
+        }
         self.tool_cancel();
         self.set_tool(if self.workspace() == "develop" { "hand" } else { "move" });
     }
     pub fn escape(&mut self) {
+        if self.tool.bend.is_some() {
+            self.end_bend(false);
+            return self.set_tool("brush");
+        }
         let busy = self.tool.frame.is_some() || !self.tool.poly.is_empty() || !self.tool.pen.is_empty();
         if self.tool.frame.is_some() {
             self.tool_cancel_frame();
@@ -1425,6 +1569,10 @@ impl App {
 
     /// Enter: finish the open frame, path or outline.
     pub fn tool_apply(&mut self) {
+        if self.tool.bend.is_some() {
+            self.end_bend(true);
+            return self.set_tool("brush");
+        }
         let Some(doc) = self.d().map(|d| d.doc().clone()) else {
             return;
         };
@@ -1830,7 +1978,16 @@ impl App {
     // ---- Painting -----------------------------------------------------------------------------------------------
 
     /// The pixel layer to work on. Painting tools make one when something else is selected.
-    fn pixel_layer(&mut self, make: bool) -> Option<LayerId> {
+    pub fn pixel_layer(&mut self, make: bool) -> Option<LayerId> {
+        if let Some(id) = self.drawing_for_paint() {
+            let ok = self
+                .d()
+                .and_then(|d| d.doc().layer(id))
+                .is_some_and(|l| !l.locked && l.visible);
+            if ok {
+                return Some(id);
+            }
+        }
         let d = self.d()?;
         match d.layer() {
             Some(l) if l.locked => {
@@ -1843,6 +2000,13 @@ impl App {
                 None
             }
             Some(l) if matches!(l.kind, LayerKind::Raster(_)) => Some(l.id),
+            Some(l)
+                if self.tool.uses_brush()
+                    && !["heal", "spot-heal"].contains(&self.tool.id.as_str())
+                    && crate::pixels::map_of(l).is_some() =>
+            {
+                Some(l.id)
+            }
             _ if make => {
                 let above = d.active();
                 let layer = Layer::new("Painting", LayerKind::Raster(TileMap::default()));
@@ -1901,7 +2065,11 @@ impl App {
                 return;
             };
             let Some(layer) = doc.layer(l) else { return };
-            let LayerKind::Raster(base) = &layer.kind else { return };
+            let base = match &layer.kind {
+                LayerKind::Raster(t) => t,
+                LayerKind::Derived { tiles, .. } => tiles,
+                _ => return,
+            };
             let mode = match id.as_str() {
                 "eraser" => Mode::Erase,
                 "clone" | "heal" => {
@@ -1921,6 +2089,14 @@ impl App {
                 // Shows where; the pixels are replaced when the stroke ends.
                 "spot-heal" => Mode::Paint(self.to_doc([0.55, 0.36, 0.96])),
                 "red-eye" => Mode::RedEye,
+                "recolor" => {
+                    let Some(c) = self.color_at(p, 1) else { return };
+                    Mode::Recolor {
+                        color: fg,
+                        from: [c[0], c[1], c[2]],
+                        tolerance: (self.tool.opt("tolerance") / 100.0 * 1.7).max(0.02),
+                    }
+                }
                 "smudge" => Mode::Smudge { paint: None },
                 "warp" => Mode::Warp(match self.tool.opt("warp") as u8 {
                     1 => Warp::Grow,
@@ -2015,6 +2191,14 @@ impl App {
             return;
         };
         if self.tool.id != "heal" && self.tool.id != "spot-heal" {
+            let before = d.ed.committed().layer(id).and_then(|l| l.tiles().cloned());
+            let map = d
+                .doc()
+                .layer(id)
+                .and_then(|l| crate::pixels::absorb(l, &before.unwrap_or_default()));
+            if let Some(m) = map {
+                return self.put_map(id, &m, true);
+            }
             d.ed.commit(name);
             return;
         }
@@ -2143,38 +2327,7 @@ impl App {
         );
     }
 
-    fn bucket(&mut self, p: P) {
-        let Some(pic) = self.source_picture() else { return };
-        let Some(id) = self.pixel_layer(true) else { return };
-        let Some(d) = self.d() else { return };
-        let (doc, uid, (x, y)) = (d.doc().clone(), d.uid, round(p));
-        if !doc.canvas().contains(x, y) {
-            return;
-        }
-        let c = self.to_doc(self.fg);
-        let (tol, near) = (self.tool.opt("tolerance") / 100.0, self.tool.on("contiguous"));
-        self.job(
-            "Filling",
-            move |_| {
-                let mut area = select::wand(&pic(), x, y, tol, near);
-                if doc.selection.is_some() {
-                    area = select::combine(doc.selection.as_ref(), area, Combine::Intersect, doc.canvas());
-                }
-                edit::fill_pixels(&doc, id, &area, |_, _| [c[0], c[1], c[2], 1.0]).ok_or("The layer is gone".into())
-            },
-            move |a, tiles| {
-                if a.d().is_some_and(|d| d.uid == uid) {
-                    a.exec(Command::SetPixels {
-                        id,
-                        name: "Paint bucket",
-                        tiles,
-                    });
-                }
-            },
-        );
-    }
-
-    fn colors(&self) -> ([f32; 4], [f32; 4]) {
+    pub fn colors(&self) -> ([f32; 4], [f32; 4]) {
         let (a, b) = (self.to_doc(self.fg), self.to_doc(self.bg));
         let clear = self.tool.on("clear");
         (
@@ -2650,6 +2803,8 @@ impl App {
     // ---- Overlay ------------------------------------------------------------------------------------------------
 
     pub fn draw_overlay(&mut self) {
+        let board = if self.studio() { self.board_rows() } else { Vec::new() };
+        self.global(|g| crate::panels::sync(&g.get_board(), board));
         let Some(d) = self.d() else {
             self.global(|g| {
                 g.set_overlay("".into());
@@ -2718,6 +2873,33 @@ impl App {
         let (w, h) = d.shown_size();
         for l in crate::guides::composition(self.tool.opt("composition") as usize, w, h) {
             path(&mut faint, &l, false);
+        }
+        for l in self.page_lines() {
+            path(&mut guides, &l, false);
+        }
+        if let Some(b) = &self.tool.bend {
+            for l in b.mesh.lines() {
+                path(&mut o, &l.iter().map(|q| (q[0], q[1])).collect::<Vec<_>>(), false);
+            }
+            b.mesh.points.iter().for_each(|q| square(&mut o, at((q[0], q[1]))));
+        }
+        if self.tool.id == "board" {
+            for r in d.doc().refs.iter().filter(|r| r.shown) {
+                let c = App::board_corners(r);
+                path(&mut o, &c, true);
+                c.iter().for_each(|q| square(&mut o, at(*q)));
+            }
+        }
+        if self.tool.id == "bubble"
+            && let Some(q) = self.tail()
+        {
+            square(&mut o, at(q));
+        }
+        // The frame of a moving camera.
+        if let Some(k) = self.camera_key() {
+            let m = k.matrix(w, h);
+            let c = [(0.0, 0.0), (w, 0.0), (w, h), (0.0, h)].map(|q| m.apply(q.0, q.1));
+            path(&mut guides, &c, true);
         }
         let seen = self.canvas_view(d);
         for a in d.doc().assists.iter().filter(|a| a.on || self.tool.id == "guide") {
@@ -3000,7 +3182,9 @@ fn put_stroke(d: &mut Doc, pt: &mut Painting) {
         Target::Layer(id) => {
             let new = pt.stroke.take();
             d.ed.edit_live(|doc| {
-                if let Some(LayerKind::Raster(t)) = doc.layer_mut(id).map(|l| &mut l.kind) {
+                if let Some(LayerKind::Raster(t) | LayerKind::Derived { tiles: t, .. }) =
+                    doc.layer_mut(id).map(|l| &mut l.kind)
+                {
                     t.set(new);
                 }
             });

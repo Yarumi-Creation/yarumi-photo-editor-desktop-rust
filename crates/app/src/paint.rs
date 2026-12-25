@@ -11,7 +11,38 @@ impl App {
         let (filter, brushes) = (self.brush_filter(), self.brush_rows());
         let (settings, colour, guides) = (self.brush_params(), self.colour_params(), self.guide_params());
         let l = self.settings.layout.clone();
+        let board = self.board_params();
+        let mut studio = if self.d().is_some_and(|d| d.doc().anim.is_some()) {
+            self.motion_params()
+        } else {
+            Vec::new()
+        };
+        studio.extend(self.studio_params());
+        studio.extend(self.lapse_params());
+        let below = self.below;
+        let film = (below == "film").then(|| (self.film_params(), self.track_rows()));
+        let pages = (below == "pages").then(|| (self.page_params(), self.page_rows()));
+        let (length, frame) = self
+            .d()
+            .map_or((1, 0), |d| (d.doc().anim.as_ref().map_or(1, |a| a.length), d.frame));
+        let rtl = self
+            .d()
+            .is_some_and(|d| d.doc().book.as_ref().is_some_and(|b| b.right_to_left));
         self.global(|g| {
+            sync(&g.get_board_params(), board);
+            sync(&g.get_studio_params(), studio);
+            g.set_below(below.into());
+            if let Some((params, tracks)) = film {
+                sync(&g.get_film_params(), params);
+                sync(&g.get_tracks(), tracks);
+            }
+            g.set_film_length(length as i32);
+            g.set_film_frame(frame as i32);
+            if let Some((params, rows)) = pages {
+                sync(&g.get_page_params(), params);
+                sync(&g.get_pages(), rows);
+            }
+            g.set_pages_reversed(rtl);
             sync(&g.get_brush_filter(), filter);
             sync(&g.get_brushes(), brushes);
             sync(&g.get_brush_params(), settings);

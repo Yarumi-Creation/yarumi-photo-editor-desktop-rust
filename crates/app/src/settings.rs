@@ -44,6 +44,10 @@ pub struct Settings {
     pub pen: crate::stylus::Settings,
     /// Tools of the Painting Studio; empty for the usual ones.
     pub paint_tools: Vec<String>,
+    /// Seconds between time-lapse pictures, 0 for every change.
+    pub lapse_every: u64,
+    pub lapse_edge: u32,
+    pub lapse_auto: bool,
     pub layout: Layout,
     pub layouts: BTreeMap<String, Layout>,
     pub exports: BTreeMap<String, ExportOptions>,
@@ -117,6 +121,9 @@ impl Default for Settings {
             wheel_filled: false,
             pen: Default::default(),
             paint_tools: Vec::new(),
+            lapse_every: 0,
+            lapse_edge: 1080,
+            lapse_auto: false,
             layout: Layout::default(),
             layouts: BTreeMap::new(),
             exports: BTreeMap::new(),

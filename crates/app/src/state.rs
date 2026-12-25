@@ -59,6 +59,9 @@ pub struct Preview {
     pub size: (f64, f64),
 }
 
+/// A document, one of its frames, and how that looks.
+type Frame = (Arc<Document>, u32, Arc<Document>);
+
 pub struct Doc {
     pub uid: u64,
     pub ed: Editor,
@@ -82,11 +85,30 @@ pub struct Doc {
     pub lut: Option<(ColorSpace, u64, DisplayLut)>,
     /// State of the last recovery copy.
     pub backed_up: Option<Arc<Document>>,
+    /// The frame of the animation that is shown.
+    pub frame: u32,
+    now: std::cell::RefCell<Option<Frame>>,
 }
 
 impl Doc {
     pub fn doc(&self) -> &Arc<Document> {
         self.ed.doc()
+    }
+    /// The picture as it is now: for an animation the shown frame, without onion skins.
+    pub fn seen(&self) -> Arc<Document> {
+        let doc = self.ed.doc();
+        if doc.anim.is_none() {
+            return doc.clone();
+        }
+        let mut now = self.now.borrow_mut();
+        match &*now {
+            Some((of, f, x)) if Arc::ptr_eq(of, doc) && *f == self.frame => x.clone(),
+            _ => {
+                let x = Arc::new(yarumi_document::anim::at(doc, self.frame, false));
+                *now = Some((doc.clone(), self.frame, x.clone()));
+                x
+            }
+        }
     }
     pub fn active(&self) -> Option<LayerId> {
         self.selected.last().copied().filter(|i| self.doc().layer(*i).is_some())
@@ -179,6 +201,13 @@ pub struct App {
     pub hsv: [f32; 3],
     pub brushes: crate::brushes::State,
     pub colour: crate::colour::State,
+    pub pixels: crate::pixels::State,
+    pub film: crate::film::State,
+    pub comic: crate::comic::State,
+    pub board: crate::board::State,
+    pub lapse: crate::lapse::State,
+    /// What is shown under the canvas of the Painting Studio: `film`, `pages` or nothing.
+    pub below: &'static str,
     pub stylus: crate::stylus::State,
     /// The studio last used: `edit` or `paint`.
     pub last_studio: &'static str,
@@ -241,6 +270,12 @@ impl App {
             hsv: [0.0; 3],
             brushes: Default::default(),
             colour: Default::default(),
+            pixels: Default::default(),
+            film: Default::default(),
+            comic: Default::default(),
+            board: Default::default(),
+            lapse: Default::default(),
+            below: "",
             stylus: Default::default(),
             last_studio: "edit",
             dev: Default::default(),
@@ -368,6 +403,8 @@ impl App {
             preview: None,
             lut: None,
             backed_up: None,
+            frame: 0,
+            now: Default::default(),
         };
         d.check_selection();
         self.tool_cancel();
@@ -503,6 +540,8 @@ impl App {
             "overview" => self.overview(),
             "thumbs" => self.lib_thumbs(),
             "transform" => self.preview_transform(),
+            "mesh" => self.preview_bend(),
+            "strokes" | "pages" | "seamless" | "lapse" => self.dirty.panels = true,
             _ => self.refresh_sources(),
         }
     }
@@ -585,6 +624,8 @@ impl App {
         let (phase, show_grid, clipping, quick) =
             (self.phase, self.tool.grid, self.tool.clipping, self.tool.quick_mask);
         let masked = self.dev.show_mask;
+        // Movement is only shown while nothing is painted: the pointer meets pixels where they are stored.
+        let moving = self.tool.on("moving") && !self.tool.stroking();
         let Some(d) = self.docs.get_mut(self.cur) else { return };
         (d.view.width, d.view.height) = ((w.round() as u32).max(1), (h.round() as u32).max(1));
         if d.fit && w > 8.0 && h > 8.0 {
@@ -610,7 +651,17 @@ impl App {
         };
         let (doc, view) = match &d.preview {
             Some(p) => (p.doc.clone(), scaled(v, p)),
-            None => (d.ed.doc().clone(), v.clone()),
+            None => {
+                let mut v = v.clone();
+                let (doc, camera) = self.film.on_screen(d, moving);
+                if let Some(k) = camera {
+                    let c = k
+                        .matrix(doc.width as f64, doc.height as f64)
+                        .apply(v.center.0, v.center.1);
+                    (v.center, v.zoom, v.angle) = (c, v.zoom / k.scale, v.angle - k.angle);
+                }
+                (doc, v)
+            }
         };
         let (img, done) = self.canvas.draw(&doc, &view, &lut);
         let before = self
@@ -646,6 +697,7 @@ impl App {
         if !self.jobs.is_empty() {
             self.show_jobs();
         }
+        self.lapse_tick();
         let shown = self.studio() || self.workspace() == "develop";
         if shown
             && self
@@ -708,7 +760,10 @@ impl App {
     fn overview(&mut self) {
         let Some(lut) = self.lut() else { return };
         let Some(d) = self.d() else { return };
-        let doc = d.preview.as_ref().map_or_else(|| d.doc().clone(), |p| p.doc.clone());
+        let doc = d.preview.as_ref().map_or_else(|| d.seen(), |p| p.doc.clone());
+        if self.film.playing() {
+            return;
+        }
         self.quiet(
             "overview",
             move || panels::overview(&doc, &lut),

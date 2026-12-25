@@ -39,7 +39,7 @@ const MIX: Rect = Rect {
     x1: 256,
     y1: 128,
 };
-const PALETTES: &[&str] = &["gpl", "pal", "hex", "aco", "ase"];
+pub const PALETTES: &[&str] = &["gpl", "pal", "hex", "aco", "ase"];
 
 fn hsl_to_rgb([h, s, l]: C) -> C {
     let v = l + s * l.min(1.0 - l);

@@ -29,6 +29,9 @@ pub enum Need {
     Undo,
     Redo,
     Several,
+    Film,
+    Pages,
+    Lapse,
 }
 use Need::*;
 
@@ -170,6 +173,59 @@ pub const COMMANDS: &[Cmd] = cmds! {
         "select-save" "Save selection…" "" Selection
         "quick-mask" "Paint the selection" "Q" Doc
     }
+    "Paint" {
+        "quick-menu" "Quick menu at the pointer" "F7" Doc
+        "paint-tools" "Choose the painting tools…" "" Nothing
+        "paint-layout" "Arrange the Painting Studio…" "" Nothing
+        "" "" "" Nothing
+        "brush-save" "Keep the present brush as a preset…" "" Nothing
+        "brush-duplicate" "Duplicate the brush preset…" "" Nothing
+        "brush-edit" "Name, category and tags of the brush…" "" Nothing
+        "brush-delete" "Delete the brush preset…" "" Nothing
+        "brush-import" "Import brushes…" "" Nothing
+        "brush-export" "Export the shown brushes…" "" Nothing
+        "brush-folder" "Add a folder with brushes…" "" Nothing
+        "" "" "" Nothing
+        "resize-hard" "Change the size without blur…" "" Doc
+        "lapse-on" "Record a time-lapse" "" Doc
+        "lapse-export" "Export the time-lapse…" "" Lapse
+    }
+    "Animation" {
+        "anim-show" "Timeline" "" Doc
+        "" "" "" Nothing
+        "anim-track" "New track" "" Doc
+        "anim-from-layers" "Turn the layers into frames" "" Doc
+        "anim-import" "Import pictures as frames…" "" Nothing
+        "" "" "" Nothing
+        "anim-play" "Play or stop" "F8" Film
+        "anim-prev" "Previous frame" "," Film
+        "anim-next" "Next frame" "." Film
+        "" "" "" Nothing
+        "anim-draw" "New drawing" "" Film
+        "anim-copy" "Copy the drawing" "" Film
+        "anim-remove" "Remove the drawing" "" Film
+        "anim-insert" "Insert a frame" "" Film
+        "anim-cut" "Remove the frame" "" Film
+        "" "" "" Nothing
+        "anim-export" "Export the animation…" "" Film
+    }
+    "Pages" {
+        "page-new" "New comic…" "" Nothing
+        "page-show" "Page strip" "" Doc
+        "page-add" "Add a page…" "" Doc
+        "page-earlier" "Move the page earlier" "" Pages
+        "page-later" "Move the page later" "" Pages
+        "page-remove" "Delete the page" "" Pages
+        "page-setup" "Page setup…" "" Pages
+        "" "" "" Nothing
+        "comic-panels" "Add panels…" "" Doc
+        "comic-focus" "Focus lines" "" Doc
+        "comic-speed" "Speed lines" "" Doc
+        "comic-tone" "Screentone" "" Doc
+        "" "" "" Nothing
+        "page-pdf" "Export as PDF…" "" Doc
+        "page-cbz" "Export as CBZ…" "" Doc
+    }
     "View" {
         "zoom-in" "Enlarge" "Ctrl++" Doc
         "zoom-out" "Reduce" "Ctrl+-" Doc
@@ -209,16 +265,7 @@ pub const COMMANDS: &[Cmd] = cmds! {
         "ws-edit" "Go to the Image Studio" "F4" Nothing
         "ws-paint" "Go to the Painting Studio" "F6" Nothing
         "ws-convert" "Go to the converter" "F5" Nothing
-        "brush-save" "Keep the present brush as a preset…" "" Nothing
-        "brush-duplicate" "Duplicate the brush preset…" "" Nothing
-        "brush-edit" "Name, category and tags of the brush…" "" Nothing
-        "brush-delete" "Delete the brush preset…" "" Nothing
-        "brush-import" "Import brushes…" "" Nothing
-        "brush-export" "Export the shown brushes…" "" Nothing
-        "brush-folder" "Add a folder with brushes…" "" Nothing
-        "quick-menu" "Quick menu at the pointer" "F7" Doc
-        "paint-tools" "Choose the painting tools…" "" Nothing
-        "paint-layout" "Arrange the Painting Studio…" "" Nothing
+
         "snapshot" "New snapshot" "" Doc
         "to-studio" "Edit the photo in the Image Studio" "" Photo
         "develop-copy" "Copy develop settings" "Ctrl+Alt+Shift+C" Photo
@@ -365,7 +412,20 @@ fn dynamic(a: &App) -> Vec<(String, String, &'static str)> {
 pub fn menus(a: &App) -> Option<Vec<Menu>> {
     thread_local!(static LAST: std::cell::Cell<u64> = const { std::cell::Cell::new(0) });
     let mut out: Vec<(&str, Vec<MenuEntry>)> = [
-        "File", "Edit", "Image", "Adjust", "Layer", "Select", "Filter", "Styles", "Models", "View", "Help",
+        "File",
+        "Edit",
+        "Image",
+        "Adjust",
+        "Layer",
+        "Select",
+        "Filter",
+        "Styles",
+        "Models",
+        "Paint",
+        "Animation",
+        "Pages",
+        "View",
+        "Help",
     ]
     .map(|t| (t, Vec::new()))
     .into();
@@ -443,6 +503,9 @@ impl App {
             "proof" => self.proof.is_some(),
             "panels" => self.settings.panels,
             "quick-mask" => self.tool.quick_mask,
+            "lapse-on" => self.recording(),
+            "anim-show" => self.below == "film",
+            "page-show" => self.below == "pages",
             "view-mirror" => self.d().is_some_and(|d| d.view.mirror),
             "view-grey" => self.tool.grey,
             "before-after" => self.split < 1.0,
@@ -475,6 +538,9 @@ impl App {
             Photo => self.photo_layer().is_some(),
             Undo => d.is_some_and(|d| d.ed.position() > 0 || d.ed.is_live()),
             Redo => d.is_some_and(|d| d.ed.position() + 1 < d.ed.steps().len()),
+            Film => d.is_some_and(|d| d.doc().anim.is_some()),
+            Pages => d.is_some_and(|d| d.doc().book.is_some()),
+            Need::Lapse => self.recorded(),
             Several => d.is_some_and(|d| d.selected.len() > 2),
         }
     }
@@ -1039,6 +1105,11 @@ impl App {
             "brush-larger" => self.brush_size(1.15),
             "brush-smaller" => self.brush_size(1.0 / 1.15),
             _ if id.starts_with("brush-") => self.brush_command(id),
+            _ if id.starts_with("anim-") => self.film_command(id),
+            _ if id.starts_with("page-") || id.starts_with("comic-") => self.page_command(id),
+            "resize-hard" => self.resize_hard(),
+            "lapse-on" => self.record(!self.recording()),
+            "lapse-export" => self.export_lapse(),
             "shortcuts" => {
                 self.page = "Shortcuts".into();
                 self.set_workspace("settings");
@@ -1345,7 +1416,7 @@ impl App {
     // ---- Selections ---------------------------------------------------------------------------------------------
 
     fn select_by(&mut self, name: &'static str, f: impl FnOnce(&yarumi_document::Raster) -> Plane + Send + 'static) {
-        let Some(doc) = self.d().map(|d| d.doc().clone()) else {
+        let Some(doc) = self.d().map(|d| d.seen()) else {
             return;
         };
         self.job(
@@ -1695,6 +1766,10 @@ pub fn connect(ui: &yarumi_ui::MainWindow) {
                 "brush" => a.brush_param(&id, v, &t),
                 "colour" => a.colour_param(&id, v, &t, done),
                 "guides" => a.guide_param(&id, v, done),
+                "studio" => a.studio_side(&id, v, &t, done),
+                "film" => a.film_param(&id, v, &t, done),
+                "pages" => a.page_param(&id, v),
+                "board" => a.board_param(&id, v, done),
                 "radial" => a.radial_param(&id),
                 "tool" => a.tool_param(&id, v, &t),
                 "dialog" => a.dialog_param(&id, v, &t, done),

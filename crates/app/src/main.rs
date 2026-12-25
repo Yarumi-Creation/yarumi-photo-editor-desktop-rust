@@ -1,21 +1,27 @@
 //! Yarumi Photo: start-up and wiring of the window to the application state.
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
+mod board;
 mod brushes;
 mod colour;
+mod comic;
 mod commands;
 mod convert;
 mod develop;
 mod dialogs;
 mod extensions;
 mod files;
+mod fills;
+mod film;
 mod guides;
 mod jobs;
+mod lapse;
 mod library;
 mod merge;
 mod paint;
 mod panels;
 mod params;
+mod pixels;
 mod prefs;
 mod settings;
 mod state;
@@ -124,6 +130,7 @@ fn connect(ui: &MainWindow) {
             }
         })
     });
+    g.on_film(|what, track, cel, n| with(|a| a.film_action(&what, track, cel, n)));
     g.on_brush(|key, what| with(|a| a.brush_action(&key, &what)));
     g.on_close_tab(|i| with(|a| a.close(i as usize)));
     g.on_select_tool(|t| with(|a| a.set_tool(&t)));

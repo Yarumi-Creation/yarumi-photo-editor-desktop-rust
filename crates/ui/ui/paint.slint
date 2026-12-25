@@ -116,7 +116,7 @@ component Timeline inherits Rectangle {
                 }
             }
             for t[i] in App.tracks: Rectangle {
-                y: 18px + i * 24px; height: 23px; width: root.names + App.film-length * root.cell;
+                x: 0px; y: 18px + i * 24px; height: 23px; width: root.names + App.film-length * root.cell;
                 background: t.selected ? Theme.panel-alt : transparent;
                 Text { x: 28px; width: root.names - 34px; text: t.name; color: t.visible ? Theme.text : Theme.text-faint; font-size: Theme.fs; overflow: elide; vertical-alignment: center; }
                 TouchArea { width: root.names; clicked => { App.film("track", t.id, 0, 0); } }
@@ -131,7 +131,7 @@ component Timeline inherits Rectangle {
                     }
                 }
             }
-            Rectangle { x: root.names + App.film-frame * root.cell; y: 0px; width: root.cell; height: 18px + App.tracks.length * 24px; background: #8b5cf640; border-width: 1px; border-color: Theme.accent; }
+            if App.tracks.length > 0: Rectangle { x: root.names + App.film-frame * root.cell; y: 0px; width: root.cell; height: 18px + App.tracks.length * 24px; background: #8b5cf640; border-width: 1px; border-color: Theme.accent; }
         }
     }
 }

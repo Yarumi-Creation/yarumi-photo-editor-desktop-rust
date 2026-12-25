@@ -30,6 +30,9 @@ slint.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 
+[dev-dependencies]
+image.workspace = true
+
 [build-dependencies]
 embed-resource.workspace = true
 

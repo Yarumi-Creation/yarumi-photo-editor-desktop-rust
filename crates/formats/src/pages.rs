@@ -208,6 +208,20 @@ pub fn zip(files: &[(String, Vec<u8>)]) -> Result<Vec<u8>, String> {
     Ok(out)
 }
 
+/// One page as a file for [`cbz`]: JPEG with a quality, otherwise PNG.
+pub fn picture(w: u32, h: u32, rgb: &[u8], quality: Option<u8>) -> Result<(&'static str, Vec<u8>), String> {
+    let mut v = Vec::new();
+    match quality {
+        Some(q) => jpeg::JpegEncoder::new_with_quality(&mut v, q.clamp(1, 100))
+            .write_image(rgb, w, h, image::ExtendedColorType::Rgb8)
+            .map_err(text)?,
+        None => png::PngEncoder::new(&mut v)
+            .write_image(rgb, w, h, image::ExtendedColorType::Rgb8)
+            .map_err(text)?,
+    }
+    Ok((if quality.is_some() { "jpg" } else { "png" }, v))
+}
+
 /// `pages` are finished picture files with their endings.
 pub fn cbz(title: &str, right_to_left: bool, pages: Vec<(&str, Vec<u8>)>) -> Result<Vec<u8>, String> {
     let safe = title.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");

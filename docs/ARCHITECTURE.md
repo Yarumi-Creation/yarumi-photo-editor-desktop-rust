@@ -8,8 +8,9 @@ app ── ui (Slint)                       the window, tools, commands, jobs
  ├── vector                             text, shapes, SVG
  ├── merge                              HDR, panorama, focus, average
  ├── extend                             WebAssembly filters, ONNX models
+ ├── pen                                pressure, tilt and buttons of drawing tablets
  └── project                            .yphoto files
-        all of them ── document         tiles, layers, blending, commands, history
+        all of them ── document         tiles, layers, blending, brushes, commands, history
 installer                               setup, terminal installer, uninstaller
 ```
 
@@ -25,6 +26,18 @@ Old steps are dropped by count and by memory use.
 Layers hold pixels, a colour, a gradient, an adjustment, a group, or something *derived*: a recipe (text, shape, developed
 photo) with cached pixels. Derived pixels are recomputed off the window's thread and patched in without adding a step.
 Effects work the same way.
+
+## Painting
+
+`document::paint` turns pen reports into stamps and stamps into tiles; it knows nothing of windows. A stroke keeps its own coverage and
+the pixels from before it, so overlapping stamps do not build up unless the brush asks for it. Only tiles a report touched are drawn
+again and sent to the graphics card. Stamping runs on the processor, several tiles at once: undo, masks and mixing need the pixels in
+main memory anyway, and reading them back from the card would cost more than it saves.
+
+The rest builds on the same document: a track of an animation and a page of a comic are groups of layers, listed in `Document::anim` and
+`Document::book`. `anim::at` makes the document of one frame by hiding layers, so frames share all their tiles. A tile map is a derived
+layer whose recipe holds the tiles. Guides, palette and references are plain fields. The application side is in `brushes`, `paint`,
+`guides`, `fills`, `pixels`, `film`, `comic`, `board` and `lapse`.
 
 ## From change to screen
 
@@ -49,4 +62,5 @@ library and the developer never write to original photos.
 
 ## Safety
 
-`unsafe` is denied everywhere except in the Windows part of the installer, which calls the registry and the shell.
+`unsafe` is denied everywhere except in the Windows part of the installer, which calls the registry and the shell, and in the Windows
+and macOS parts of `pen`, which listen to the window's messages.

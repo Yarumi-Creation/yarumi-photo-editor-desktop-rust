@@ -3,7 +3,7 @@
 The canvas (compositing, zoom, rotation, display colours, transparency pattern, selection outline) runs on the graphics card
 through [wgpu](https://wgpu.rs): Vulkan or Direct3D 12 on Windows, Vulkan on Linux, Metal on macOS. OpenGL is not used.
 
-Developing, filters, merging, AI models and exports run on the processor, on all cores.
+Brush strokes, developing, filters, merging, AI models and exports run on the processor, on all cores.
 
 If no card can be used, or with `--software` or the switch in Settings → Performance, the processor draws the canvas too. A test
 composes the same document both ways and compares every pixel.

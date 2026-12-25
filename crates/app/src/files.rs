@@ -740,7 +740,7 @@ impl App {
 
     fn export(&mut self) {
         self.tool_cancel();
-        let Some(doc) = self.d().map(|d| d.doc().clone()) else {
+        let Some(doc) = self.d().map(|d| d.seen()) else {
             return;
         };
         let o = self.files.export.clone().unwrap_or_else(|| {
@@ -914,7 +914,7 @@ impl App {
 
     fn copy(&mut self, cut: bool, merged: bool) {
         let Some(d) = self.d() else { return };
-        let doc = d.doc().clone();
+        let doc = if merged { d.seen() } else { d.doc().clone() };
         let area = doc
             .selection
             .as_ref()
@@ -963,6 +963,16 @@ impl App {
         }
         if cut {
             self.command("clear");
+        }
+    }
+
+    pub fn paste_reference(&mut self) {
+        match self.board().and_then(|b| b.get_image().map_err(|e| e.to_string())) {
+            Ok(i) => {
+                let r = crate::colour::raster(i.width as u32, i.height as u32, &i.bytes);
+                self.add_reference("Pasted", &r);
+            }
+            Err(_) => self.say("There is no picture on the clipboard"),
         }
     }
 
@@ -1065,6 +1075,7 @@ impl App {
     fn forget(&mut self, uid: u64) {
         self.drop_backup(uid);
         self.docs.retain(|d| d.uid != uid);
+        self.lapse.forget(uid);
         self.thumbs.retain(|k, _| k.0 != uid);
         self.cur = self.cur.min(self.docs.len().saturating_sub(1));
         (self.split, self.dev.before) = (1.0, None);

@@ -20,7 +20,21 @@ Nobody has used the program for daily work yet.
 | Layers, groups, masks, clipping, 19 blend modes, opacity, locking, alignment | test, partly window |
 | 15 adjustment layers, `.cube` tables included | test, partly window |
 | 21 live filters, 8 layer styles | test, partly window |
-| Brush, pencil, mixer, eraser: tips, jitter, texture, smoothing, symmetry, pen pressure for size and opacity | test, brush in window; pressure is code |
+| Brushes: tips, dynamics, textures, watercolour, oil, bristles, sprays, steadying, symmetry | test; a sheet with every brush is compared in CI; some in window |
+| Brush library: presets, categories, favourites, search, tags, versions, bundles, MyPaint import | test; browsing, previews and settings in window |
+| Pens on Windows: pressure, tilt, rotation, eraser, button, pressure curve, palms | a pen simulated by Windows; **no real pen** |
+| Pens on X11 and macOS | code |
+| Drawing guides (perspective in window), mirror, composition guides | test, partly window |
+| Quick menu, layouts, own tool choice, canvas only | quick menu in window, the rest code |
+| Colour wheel, sliders, harmonies, palettes, mixing, palette from picture | test, wheel in window |
+| Bucket with gaps, growing, patterns and reference layer; enclose and fill; colour replacement; bending net | test; bucket and net in window |
+| Pixel art: palettes, tile layers, seamless painting, dithering, sizes without blur, sprites | test; tile layers in window |
+| Animation: tracks, timeline, onion skin, playback, moving layers and camera, import | test; tracks, onion skin and playback in window |
+| Animation export: GIF, WebP, PNG sequence, sprite sheet, MP4, WebM | test (videos where FFmpeg is found); GIF in window |
+| Comics: pages, paper, panels, knife, bubbles, tones, lines | test, window |
+| Comic export: PDF, CBZ | test; PDF in window |
+| References: move, scale, turn, sample colours, lay out, export the board | test; adding in window |
+| Time-lapse: recording, continuing with the project, export | test; recording and MP4 in window |
 | Clone, heal, spot removal, patch, red eye, smudge, warp, blur, sharpen, dodge, burn, sponge, fill from surroundings | test; clone, heal, spot removal, patch, smudge and warp in window |
 | Selections: rectangle, ellipse, lassos, wand, quick selection, colour and brightness range, grow, shrink, border, soften, saved ones | test, partly window |
 | Transform, perspective, crop, straighten, resize, canvas size | test, partly window |
@@ -41,11 +55,13 @@ Nobody has used the program for daily work yet.
 
 ## Limits you will meet
 
-- **Pen pressure** is read on Windows only, and tilt nowhere. No pen was at hand to try it.
+- **No real drawing tablet was tried.** Under Wayland a pen acts as a mouse; WinTab is not implemented. See [PAINTING.md](docs/PAINTING.md).
+- Brush strokes are computed by the processor. Very large or wet brushes on big pictures lag; see [PERFORMANCE.md](docs/PERFORMANCE.md).
+- Animations have no sound. Lettering in bubbles runs horizontally only.
 - The monitor's profile is not read from the system; choose it in Settings → Colour. HDR screens show normal range.
 - Developing, filters and merging use the processor only.
-- Warping is a brush (push, grow, shrink, twist), not a mesh. No combining of shapes, no artboards.
-- No PSD, HEIF, AVIF, JPEG XL or PDF; see [FORMAT_SUPPORT.md](docs/FORMAT_SUPPORT.md).
+- No combining of shapes, no artboards.
+- No PSD, HEIF, AVIF or JPEG XL; PDF is written for comics only; see [FORMAT_SUPPORT.md](docs/FORMAT_SUPPORT.md).
 - No lens profiles; corrections are by hand.
 - Selecting a subject, removing a background, denoising or enlarging with AI needs a model you add. None is included.
 - Documents are RGB; CMYK only as a soft proof.

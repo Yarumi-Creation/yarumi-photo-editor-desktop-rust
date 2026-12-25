@@ -18,5 +18,10 @@
 
 The export dialog warns before anything is lost. Pictures may be up to 65,536 pixels on an edge.
 
-**Not supported:** PSD, PSB, XCF, HEIF/HEIC, AVIF, JPEG XL, JPEG 2000 and PDF. HEIF and AVIF need codecs with patent or large native
+From the Painting Studio also: animations as GIF, lossless animated WebP, PNG sequence and sprite sheet, and as MP4 or WebM when FFmpeg is
+installed; comics as PDF (8 bit, sRGB, with trim and bleed boxes) and CBZ. Animated files are read as numbered pictures only.
+
+Brushes: its own bundles, and MyPaint presets for reading.
+
+**Not supported:** PSD, PSB, XCF, HEIF/HEIC, AVIF, JPEG XL, JPEG 2000 and reading PDF. HEIF and AVIF need codecs with patent or large native
 dependencies; that is a decision for the project's owner.

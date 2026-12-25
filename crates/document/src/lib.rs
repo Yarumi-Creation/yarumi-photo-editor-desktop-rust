@@ -15,6 +15,7 @@ pub mod edit;
 pub mod effects;
 pub mod fill;
 pub mod layer;
+pub mod mesh;
 pub mod paint;
 pub mod palette;
 pub mod pigment;

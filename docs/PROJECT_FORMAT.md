@@ -3,7 +3,7 @@
 A SQLite 3 database. `application_id` is `0x5950484F` ("YPHO") and `user_version` is the format version, now 1. A program must refuse a
 higher version.
 
-- The manifest is one JSON text: the document (size, depth, profile, layers with their settings and recipes, guides) and, for each
+- The manifest is one JSON text: the document (size, depth, profile, layers with their settings and recipes, guides, palette, animation, pages, references) and, for each
   layer, mask and selection, the list of its tiles as `[x, y, hash]`.
 - Each tile is a row keyed by the BLAKE3 hash of its contents: the depth, then zstd-compressed little-endian samples. A tile is 256 × 256
   pixels; pixels are RGBA with straight alpha, masks one 16-bit channel.
