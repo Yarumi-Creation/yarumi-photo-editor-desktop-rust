@@ -683,16 +683,18 @@ mod tests {
 
     #[test]
     fn sensors_drive_properties_through_curves() {
-        let mut b = Brush::default();
-        b.links = vec![
-            Link::new(Sensor::Pressure, Target::Size, 0.5),
-            Link::new(Sensor::Pressure, Target::Opacity, -1.0),
-            Link {
-                curve: [0.0, 0.0, 0.5],
-                ..Link::new(Sensor::Speed, Target::Flow, 1.0)
-            },
-            Link::new(Sensor::Direction, Target::Angle, 1.0),
-        ];
+        let b = Brush {
+            links: vec![
+                Link::new(Sensor::Pressure, Target::Size, 0.5),
+                Link::new(Sensor::Pressure, Target::Opacity, -1.0),
+                Link {
+                    curve: [0.0, 0.0, 0.5],
+                    ..Link::new(Sensor::Speed, Target::Flow, 1.0)
+                },
+                Link::new(Sensor::Direction, Target::Angle, 1.0),
+            ],
+            ..Default::default()
+        };
         let r = Reading {
             pressure: 0.5,
             speed: 0.5,

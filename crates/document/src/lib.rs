@@ -5,13 +5,16 @@
 //! tiles with the one before, which is what makes undo cheap.
 
 pub mod adjust;
+pub mod assist;
 pub mod blend;
 pub mod brush;
 pub mod composite;
 pub mod edit;
 pub mod effects;
+pub mod fill;
 pub mod layer;
 pub mod paint;
+pub mod palette;
 pub mod pigment;
 pub mod plane;
 pub mod presets;
