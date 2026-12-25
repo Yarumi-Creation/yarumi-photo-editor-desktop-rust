@@ -308,6 +308,41 @@ fn bake(d: &Document, layers: Vec<Arc<Layer>>) -> TileMap {
 }
 
 pub fn apply(d: &mut Document, cmd: Command) -> Result<Option<LayerId>, EditError> {
+    let studio = d.anim.is_some() || d.book.is_some();
+    if studio && matches!(cmd, Command::Flatten) {
+        return Err(EditError::Invalid(
+            "This would merge all pages or drawings into one picture. Export instead, or merge layers one by one",
+        ));
+    }
+    // Guides and pinned pictures lie on the canvas and follow it.
+    let (w, h) = (d.width as f64, d.height as f64);
+    let moved = match &cmd {
+        Command::Crop(r) => Some(Mat3::translate(-r.x0 as f64, -r.y0 as f64)),
+        Command::ResizeImage(nw, nh) => Some(Mat3::scale(*nw as f64 / w, *nh as f64 / h)),
+        Command::RotateCanvas(1) => Some(Mat3([0.0, -1.0, h, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0])),
+        Command::RotateCanvas(2) => Some(Mat3([-1.0, 0.0, w, 0.0, -1.0, h, 0.0, 0.0, 1.0])),
+        Command::RotateCanvas(3) => Some(Mat3([0.0, 1.0, 0.0, -1.0, 0.0, w, 0.0, 0.0, 1.0])),
+        Command::WarpCanvas { matrix, .. } => Some(*matrix),
+        Command::FlipCanvas { horizontal: true } => Some(Mat3([-1.0, 0.0, w, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0])),
+        Command::FlipCanvas { horizontal: false } => Some(Mat3([1.0, 0.0, 0.0, 0.0, -1.0, h, 0.0, 0.0, 1.0])),
+        _ => None,
+    };
+    let r = change(d, cmd)?;
+    if let Some(m) = moved {
+        for p in d.assists.iter_mut().flat_map(|a| &mut a.points) {
+            (p[0], p[1]) = m.apply(p[0], p[1]);
+        }
+        for r in &mut d.refs {
+            (r.x, r.y) = m.apply(r.x, r.y);
+        }
+    }
+    if studio {
+        d.repair();
+    }
+    Ok(r)
+}
+
+fn change(d: &mut Document, cmd: Command) -> Result<Option<LayerId>, EditError> {
     use Command::*;
     use EditError::*;
     fn get(d: &mut Document, id: LayerId) -> Result<&mut Layer, EditError> {

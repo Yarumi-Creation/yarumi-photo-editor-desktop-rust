@@ -117,7 +117,7 @@ impl Saver {
     /// previous version. `Save as` onto another existing project replaces it completely.
     pub fn save(&mut self, doc: &Document, path: &Path) -> Result<()> {
         let mut parts: Vec<Part> = Vec::new();
-        for (_, l) in doc.walk() {
+        for l in doc.stored() {
             if let Some(t) = l.source_tiles() {
                 parts.extend(t.tiles.values().map(Part::Pixels));
             }
@@ -194,7 +194,7 @@ impl Saver {
                 .map(|(n, p)| (n.clone(), plane(p)))
                 .collect(),
         };
-        for (_, l) in doc.walk() {
+        for l in doc.stored() {
             if let Some(t) = l.source_tiles() {
                 m.pixels
                     .insert(l.id, refs(t.tiles.iter().map(|(c, t)| (*c, t.id)).collect(), 0));
@@ -384,13 +384,15 @@ pub fn load(path: &Path) -> Result<Document> {
         Ok(())
     }
     let maps = (std::mem::take(&mut m.pixels), std::mem::take(&mut m.masks));
-    for l in &mut m.document.layers {
+    let d = &mut m.document;
+    for l in d.layers.iter_mut().chain(d.refs.iter_mut().map(|r| &mut r.layer)) {
         fill(Arc::make_mut(l), &maps, &mut pixels, &plane, 0)?;
     }
     m.document.selection = m.selection.as_ref().map(plane).transpose()?;
     for (n, t) in &m.saved_selections {
         m.document.saved_selections.push((n.clone(), plane(t)?));
     }
+    m.document.repair();
     Ok(m.document)
 }
 
@@ -438,6 +440,56 @@ mod tests {
             assert_eq!(b.saved_selections[0].0, "sky");
             assert_eq!(b.saved_selections[0].1.outside, d.saved_selections[0].1.outside);
         }
+    }
+
+    #[test]
+    fn pages_films_guides_and_references_come_back() {
+        use yarumi_document::{anim, assist, book, layer::Reference, palette::Palette};
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("a.yphoto");
+        let mut d = sample(Depth::U16);
+        book::add_page(&mut d);
+        book::add_page(&mut d);
+        anim::add_track(&mut d, "Film", 0);
+        d.assists
+            .push(assist::Assist::new(assist::Kind::Perspective2, 700.0, 300.0));
+        d.palette = Some(Palette {
+            colors: vec![[1, 2, 3]],
+            ..Default::default()
+        });
+        let mut r = Raster::new(30, 20);
+        r.data.fill([0.2, 0.4, 0.6, 1.0]);
+        let mut l = Layer::new("Tree", LayerKind::Raster(TileMap::from_raster(Depth::U8, &r)));
+        d.assign_ids(&mut l);
+        d.refs.push(Reference {
+            layer: Arc::new(l),
+            width: 30,
+            height: 20,
+            x: 900.0,
+            y: 10.0,
+            scale: 2.0,
+            angle: 5.0,
+            opacity: 0.5,
+            shown: true,
+        });
+        Saver::default().save(&d, &p).unwrap();
+        let b = load(&p).unwrap();
+        assert_eq!(
+            (&b.book, &b.anim, &b.assists, &b.palette),
+            (&d.book, &d.anim, &d.assists, &d.palette)
+        );
+        assert_eq!(b.refs[0].x, 900.0);
+        let px = b.refs[0]
+            .layer
+            .source_tiles()
+            .unwrap()
+            .to_raster(Rect::new(0, 0, 30, 20));
+        assert!((px.data[599][2] - 0.6).abs() < 0.01);
+        assert_eq!(flatten(&d), flatten(&b), "references are not part of the picture");
+        // A film whose layers are gone is mended, not refused.
+        d.layers.pop();
+        Saver::default().save(&d, &p).unwrap();
+        assert!(load(&p).unwrap().anim.unwrap().tracks.is_empty());
     }
 
     #[test]

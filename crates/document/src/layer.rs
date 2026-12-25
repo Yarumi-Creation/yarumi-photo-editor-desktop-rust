@@ -179,7 +179,36 @@ pub struct Document {
     /// Raw EXIF block of the source photograph, passed on when exporting.
     #[serde(default)]
     pub exif: Option<Arc<Vec<u8>>>,
+    /// Rulers, perspective and mirrors for drawing.
+    #[serde(default)]
+    pub assists: Vec<crate::assist::Assist>,
+    #[serde(default)]
+    pub palette: Option<crate::palette::Palette>,
+    #[serde(default)]
+    pub anim: Option<crate::anim::Anim>,
+    #[serde(default)]
+    pub book: Option<crate::book::Book>,
+    /// Pictures to look at while drawing; never part of the picture itself.
+    #[serde(default)]
+    pub refs: Vec<Reference>,
     pub next_id: LayerId,
+}
+
+/// A picture pinned over or beside the canvas.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Reference {
+    /// Its pixels, always 8 bits sRGB, as a raster layer.
+    pub layer: Arc<Layer>,
+    pub width: u32,
+    pub height: u32,
+    /// Middle, in canvas pixels.
+    pub x: f64,
+    pub y: f64,
+    pub scale: f64,
+    pub angle: f64,
+    pub opacity: f32,
+    /// Drawn with the canvas, or only kept on the board.
+    pub shown: bool,
 }
 
 impl Document {
@@ -198,6 +227,11 @@ impl Document {
             selection: None,
             saved_selections: Vec::new(),
             exif: None,
+            assists: Vec::new(),
+            palette: None,
+            anim: None,
+            book: None,
+            refs: Vec::new(),
             next_id: 1,
         }
     }
@@ -269,6 +303,34 @@ impl Document {
         let mut out = Vec::new();
         go(&self.layers, 0, &mut out);
         out
+    }
+    /// Layers of the document and the pixels of its references: everything whose tiles must be stored.
+    pub fn stored(&self) -> Vec<&Layer> {
+        let own = self.walk().into_iter().map(|(_, l)| l);
+        own.chain(self.refs.iter().map(|r| &*r.layer)).collect()
+    }
+    /// Drop what refers to layers that are gone, and values no program would write.
+    pub fn repair(&mut self) {
+        let mut a = self.anim.take();
+        if let Some(a) = &mut a {
+            a.repair(|id| self.layer(id).is_some());
+        }
+        self.anim = a;
+        let mut b = self.book.take();
+        if let Some(b) = &mut b {
+            b.repair(|id| self.layers.iter().any(|l| l.id == id));
+        }
+        self.book = b.filter(|b| !b.pages.is_empty());
+        if let Some(i) = self.book.as_ref().map(|b| b.current) {
+            crate::book::go(self, i);
+        }
+        self.assists.retain(crate::assist::Assist::is_sound);
+        self.refs.retain(|r| {
+            [r.x, r.y, r.scale, r.angle, r.opacity as f64]
+                .iter()
+                .all(|v| v.is_finite())
+                && r.scale > 0.0
+        });
     }
     pub fn selection_at(&self, x: i32, y: i32) -> f32 {
         self.selection.as_ref().map_or(1.0, |s| s.get(x, y))

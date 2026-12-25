@@ -5,8 +5,10 @@
 //! tiles with the one before, which is what makes undo cheap.
 
 pub mod adjust;
+pub mod anim;
 pub mod assist;
 pub mod blend;
+pub mod book;
 pub mod brush;
 pub mod composite;
 pub mod edit;
@@ -22,6 +24,7 @@ pub mod retouch;
 pub mod select;
 pub mod steady;
 pub mod tile;
+pub mod tilemap;
 pub mod transform;
 
 pub use adjust::{AdjustKind, Adjustment};
