@@ -2,6 +2,8 @@
 
 pub mod color;
 pub mod exif_info;
+pub mod motion;
+pub mod pages;
 
 use color::{ColorError, Converter, Named, Rendering};
 use image::codecs::{bmp, gif, hdr, ico, jpeg, openexr, png, pnm, qoi, tga, tiff, webp};

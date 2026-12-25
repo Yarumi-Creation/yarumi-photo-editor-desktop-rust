@@ -1,6 +1,7 @@
 //! Editable text and shape layers. Both become outlines (`kurbo` paths), which are filled by the document's own
 //! antialiased polygon code, so they stay sharp under any transform.
 
+pub mod comic;
 pub mod shape;
 pub mod svg;
 pub mod text;
@@ -11,7 +12,7 @@ pub use shape::{Figure, ShapeSpec};
 pub use text::{Align, TextSpec};
 use yarumi_document::layer::Source;
 use yarumi_document::transform::Mat3;
-use yarumi_document::{Depth, Plane, Rect, Rgba, TILE, TileMap, blend, select};
+use yarumi_document::{Depth, Plane, Rect, Rgba, TILE, TileMap, blend, select, tilemap};
 
 pub const TEXT: &str = "text";
 pub const SHAPE: &str = "shape";
@@ -163,6 +164,13 @@ fn draw(parts: &[Part], depth: Depth) -> TileMap {
 
 /// Draw a text or shape layer. `clip` limits the work to the canvas and some room around it.
 pub fn render(source: &Source, clip: Rect, depth: Depth) -> Result<TileMap, String> {
+    if let Some(r) = comic::render(source, clip, depth) {
+        return r;
+    }
+    if source.kind == tilemap::KIND {
+        let m: tilemap::Tilemap = serde_json::from_value(source.spec.clone()).map_err(|e| e.to_string())?;
+        return Ok(m.render(depth));
+    }
     let parts: Vec<Part> = match source.kind.as_str() {
         TEXT => {
             let spec: TextSpec = serde_json::from_value(source.spec.clone()).map_err(|e| e.to_string())?;
@@ -231,6 +239,8 @@ pub fn recolor(source: &mut Source, f: impl Fn([f32; 3]) -> [f32; 3]) {
         s.fill.iter_mut().for_each(paint);
         s.stroke.iter_mut().for_each(|s| one(&mut s.color));
         source.spec = serde_json::to_value(s).unwrap_or_default();
+    } else {
+        comic::recolor(source, &one);
     }
 }
 
