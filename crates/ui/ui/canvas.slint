@@ -1,5 +1,6 @@
 import { Theme } from "theme.slint";
 import { App } from "app.slint";
+import { Hint } from "widgets.slint";
 
 export component Canvas inherits Rectangle {
     callback focus-wanted;
@@ -14,11 +15,17 @@ export component Canvas inherits Rectangle {
         changed width => { App.canvas-size(self.width, self.height); }
         changed height => { App.canvas-size(self.width, self.height); }
         if App.has-document: Image { source: App.canvas; width: 100%; height: 100%; image-fit: fill; }
+        for b in App.board: Image {
+            x: b.x; y: b.y; width: b.w; height: b.h; source: b.picture; image-fit: fill; opacity: b.opacity; transform-rotation: b.angle;
+        }
         // Before / after: the left part shows the second picture.
         if App.has-document && App.split < 1.0: Rectangle {
             x: 0px; y: 0px; width: parent.width * App.split; height: 100%; clip: true;
             Image { x: 0px; y: 0px; source: App.canvas-b; width: area.width; height: area.height; image-fit: fill; }
             Rectangle { x: parent.width - 1px; width: 1px; background: Theme.accent; }
+        }
+        if App.has-document && App.guides-faint != "": Path {
+            width: 100%; height: 100%; viewbox-width: self.width / 1px; viewbox-height: self.height / 1px; commands: App.guides-faint; stroke: #3bc9db70; stroke-width: 1px;
         }
         if App.has-document && App.guides != "": Path {
             width: 100%; height: 100%; viewbox-width: self.width / 1px; viewbox-height: self.height / 1px; commands: App.guides; stroke: #3bc9db; stroke-width: 1px;
@@ -50,6 +57,24 @@ export component Canvas inherits Rectangle {
                 accept
             }
             changed has-hover => { if !self.has-hover { App.pointer("leave", "left", 0px, 0px, false, false, false); } }
+        }
+    }
+    // Favourite brushes around, recent colours inside.
+    if App.radial-open: Rectangle {
+        x: root.edge; y: root.edge; width: area.width; height: area.height;
+        TouchArea { pointer-event(e) => { if e.kind == PointerEventKind.down { App.radial-open = false; } } }
+        for r in App.radial: Rectangle {
+            x: r.x - r.size / 2; y: r.y - r.size / 2; width: r.size; height: r.size; border-radius: r.size / 2; clip: true;
+            background: r.brush ? #f4f1ea : r.color;
+            border-width: spot.has-hover ? 3px : 1px; border-color: spot.has-hover ? Theme.accent : #000000a0;
+            accessible-role: button;
+            accessible-label: r.label;
+            accessible-action-default => { App.radial-open = false; App.param("radial", r.id, 0, "", true); }
+            if r.brush: Image { width: 160%; height: 66%; source: r.picture; image-fit: fill; }
+            spot := TouchArea {
+                clicked => { App.radial-open = false; App.param("radial", r.id, 0, "", true); }
+                changed has-hover => { Hint.text = self.has-hover ? r.label : ""; }
+            }
         }
     }
     if root.edge > 0px: Rectangle {

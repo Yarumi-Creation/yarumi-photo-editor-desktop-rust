@@ -33,7 +33,19 @@ pub struct Settings {
     pub shortcuts: BTreeMap<String, String>,
     pub recent: Vec<PathBuf>,
     pub swatches: Vec<[f32; 3]>,
+    /// From versions without a brush library; moved into files at the start.
+    #[serde(skip_serializing)]
     pub brushes: BTreeMap<String, Brush>,
+    pub brush_folders: Vec<PathBuf>,
+    pub brush_favourites: Vec<String>,
+    pub brush_recent: Vec<String>,
+    pub color_history: Vec<[f32; 3]>,
+    pub wheel_filled: bool,
+    pub pen: crate::stylus::Settings,
+    /// Tools of the Painting Studio; empty for the usual ones.
+    pub paint_tools: Vec<String>,
+    pub layout: Layout,
+    pub layouts: BTreeMap<String, Layout>,
     pub exports: BTreeMap<String, ExportOptions>,
     pub catalog: Option<PathBuf>,
     pub import_to: String,
@@ -43,6 +55,31 @@ pub struct Settings {
     pub panels: bool,
     pub snapping: bool,
     pub debug_log: bool,
+}
+
+/// How the Painting Studio is arranged.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Layout {
+    pub tools: bool,
+    pub left: bool,
+    pub right: bool,
+    /// Brushes on the right, colours and layers on the left.
+    pub swap: bool,
+    pub left_width: f32,
+    pub right_width: f32,
+}
+impl Default for Layout {
+    fn default() -> Self {
+        Self {
+            tools: true,
+            left: true,
+            right: true,
+            swap: false,
+            left_width: 250.0,
+            right_width: 292.0,
+        }
+    }
 }
 
 impl Default for Settings {
@@ -73,6 +110,15 @@ impl Default for Settings {
             recent: Vec::new(),
             swatches: grey.into_iter().chain(hues).collect(),
             brushes: BTreeMap::new(),
+            brush_folders: Vec::new(),
+            brush_favourites: Vec::new(),
+            brush_recent: Vec::new(),
+            color_history: Vec::new(),
+            wheel_filled: false,
+            pen: Default::default(),
+            paint_tools: Vec::new(),
+            layout: Layout::default(),
+            layouts: BTreeMap::new(),
             exports: BTreeMap::new(),
             catalog: None,
             import_to: String::new(),

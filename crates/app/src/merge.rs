@@ -147,7 +147,7 @@ impl App {
             let name = format!("{} {}", crate::files::stem(&files[0]), kind);
             a.job("Combining photos", move |w| run(&files, &how, align, w), move |a, d| {
                 a.add_doc(d, &name);
-                a.set_workspace("edit");
+                a.open_studio();
                 a.say("Combined. Bright parts beyond the screen's range are kept; an Exposure adjustment brings them back");
             });
             Ok(())

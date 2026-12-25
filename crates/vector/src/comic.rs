@@ -571,7 +571,7 @@ mod tests {
         let r = show(PANELS, &p, (0.0, 0.0));
         assert_eq!(r.clamped(5, 5), [1.0; 4], "paper around");
         assert_eq!(r.clamped(50, 40)[3], 0.0, "open inside");
-        assert!(r.data.iter().any(|p| *p == [0.0, 0.0, 0.0, 1.0]));
+        assert!(r.data.contains(&[0.0, 0.0, 0.0, 1.0]));
     }
 
     #[test]

@@ -74,6 +74,19 @@ pub fn install(g: &yarumi_ui::App) {
     g.set_convert_params(m());
     g.set_settings_pages(m());
     g.set_settings_params(m());
+    g.set_brush_filter(m());
+    g.set_brushes(m());
+    g.set_brush_params(m());
+    g.set_colour_params(m());
+    g.set_guide_params(m());
+    g.set_board_params(m());
+    g.set_studio_params(m());
+    g.set_film_params(m());
+    g.set_tracks(m());
+    g.set_page_params(m());
+    g.set_pages(m());
+    g.set_board(m());
+    g.set_radial(m());
 }
 
 pub fn refresh(a: &mut App) {
@@ -81,13 +94,15 @@ pub fn refresh(a: &mut App) {
         d.check_selection();
     }
     let ws = a.workspace();
-    let layers = if ws == "edit" { layer_rows(a) } else { Vec::new() };
-    let layer_params = if ws == "edit" { layer_params(a) } else { Vec::new() };
-    let (title, props) = if ws == "edit" {
-        properties(a)
-    } else {
-        Default::default()
-    };
+    let studio = a.studio();
+    if ws == "paint" {
+        a.paint_panels();
+    }
+    let shown = a.settings.paint_tools.clone();
+    let tool_rows = tools::rows(|t| ws != "paint" || tools::shown_in_paint(&shown, t));
+    let layers = if studio { layer_rows(a) } else { Vec::new() };
+    let layer_params = if studio { layer_params(a) } else { Vec::new() };
+    let (title, props) = if studio { properties(a) } else { Default::default() };
     let tool_params = tools::params(a);
     let menus = commands::menus(a);
     let tabs: Vec<Tab> = a
@@ -176,6 +191,7 @@ pub fn refresh(a: &mut App) {
         g.set_rulers(rulers);
         g.set_panels(panels);
         g.set_tool(tool.into());
+        sync(&g.get_tools(), tool_rows);
         sync(&g.get_tool_params(), tool_params);
         sync(&g.get_layers(), layers);
         sync(&g.get_layer_params(), layer_params);

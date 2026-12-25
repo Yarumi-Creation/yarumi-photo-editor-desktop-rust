@@ -149,7 +149,7 @@ impl App {
                     Some(Ok(doc)) => {
                         let name = format!("{} enlarged", a.docs[at].name);
                         a.add_doc(doc, &name);
-                        a.set_workspace("edit");
+                        a.open_studio();
                     }
                     _ if a.cur != at => {
                         a.say("Go back to that document and run the model again; another one is in front now")

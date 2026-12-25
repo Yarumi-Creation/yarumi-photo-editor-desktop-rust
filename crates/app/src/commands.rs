@@ -176,6 +176,8 @@ pub const COMMANDS: &[Cmd] = cmds! {
         "zoom-fit" "Fit to window" "Ctrl+0" Doc
         "zoom-100" "Actual pixels" "Ctrl+1" Doc
         "view-straight" "Undo view rotation" "" Doc
+        "view-mirror" "Mirrored view" "" Doc
+        "view-grey" "Brightness only" "" Nothing
         "before-after" "Before / after" "Y" Photo
         "" "" "" Nothing
         "grid" "Grid" "Ctrl+'" Doc
@@ -189,6 +191,7 @@ pub const COMMANDS: &[Cmd] = cmds! {
         "proof" "Soft proof…" "" Doc
         "" "" "" Nothing
         "panels" "Panels" "Tab" Nothing
+        "canvas-only" "Only the canvas" "Shift+Tab" Nothing
         "fullscreen" "Full screen" "F11" Nothing
     }
     "Help" {
@@ -204,7 +207,18 @@ pub const COMMANDS: &[Cmd] = cmds! {
         "ws-library" "Go to the library" "F2" Nothing
         "ws-develop" "Go to Develop" "F3" Nothing
         "ws-edit" "Go to the Image Studio" "F4" Nothing
+        "ws-paint" "Go to the Painting Studio" "F6" Nothing
         "ws-convert" "Go to the converter" "F5" Nothing
+        "brush-save" "Keep the present brush as a preset…" "" Nothing
+        "brush-duplicate" "Duplicate the brush preset…" "" Nothing
+        "brush-edit" "Name, category and tags of the brush…" "" Nothing
+        "brush-delete" "Delete the brush preset…" "" Nothing
+        "brush-import" "Import brushes…" "" Nothing
+        "brush-export" "Export the shown brushes…" "" Nothing
+        "brush-folder" "Add a folder with brushes…" "" Nothing
+        "quick-menu" "Quick menu at the pointer" "F7" Doc
+        "paint-tools" "Choose the painting tools…" "" Nothing
+        "paint-layout" "Arrange the Painting Studio…" "" Nothing
         "snapshot" "New snapshot" "" Doc
         "to-studio" "Edit the photo in the Image Studio" "" Photo
         "develop-copy" "Copy develop settings" "Ctrl+Alt+Shift+C" Photo
@@ -429,6 +443,8 @@ impl App {
             "proof" => self.proof.is_some(),
             "panels" => self.settings.panels,
             "quick-mask" => self.tool.quick_mask,
+            "view-mirror" => self.d().is_some_and(|d| d.view.mirror),
+            "view-grey" => self.tool.grey,
             "before-after" => self.split < 1.0,
             "clip" => self.d().and_then(Doc::layer).is_some_and(|l| l.clip),
             _ => false,
@@ -470,14 +486,18 @@ impl App {
         if self.dialog.is_some() {
             return false;
         }
-        let canvas = ["edit", "develop"].contains(&self.workspace().as_str()) && self.d().is_some();
+        let canvas = (self.studio() || self.workspace() == "develop") && self.d().is_some();
         if self.workspace() == "library" && self.library_key(&k) {
             return true;
         }
         if canvas {
             match k.as_str() {
                 "Escape" => {
-                    self.escape();
+                    if self.global(|g| g.get_radial_open()) == Some(true) {
+                        self.global(|g| g.set_radial_open(false));
+                    } else {
+                        self.escape();
+                    }
                     return true;
                 }
                 "Enter" => {
@@ -513,7 +533,7 @@ impl App {
             self.command(id);
             return true;
         }
-        if canvas && self.workspace() == "edit" {
+        if canvas && self.studio() {
             // A letter picks its tool; pressed again, the next one with that letter.
             let same: Vec<&str> = tools::TOOLS.iter().filter(|t| t.key == k).map(|t| t.id).collect();
             if !same.is_empty() {
@@ -604,8 +624,8 @@ impl App {
         }
         if let Some(t) = id.strip_prefix("tool-") {
             let dev = self.workspace() == "develop";
-            if !dev && self.workspace() != "edit" {
-                self.set_workspace("edit");
+            if !dev {
+                self.open_studio();
             }
             // The button also puts the tool away again.
             let t = if dev && self.tool.id == t { "hand" } else { t };
@@ -905,6 +925,31 @@ impl App {
                 }
                 self.dirty.canvas = true;
             }
+            "view-mirror" => {
+                if let Some(d) = self.dm() {
+                    d.view.mirror = !d.view.mirror;
+                }
+                self.dirty.canvas = true;
+                self.dirty.overlay = true;
+            }
+            "view-grey" => {
+                self.tool.grey = !self.tool.grey;
+                self.look += 1;
+                self.dirty.canvas = true;
+            }
+            "canvas-only" => {
+                let full = self.global(|g| g.get_fullscreen()).unwrap_or(false);
+                self.global(|g| g.set_fullscreen(!full));
+                self.settings.panels = full;
+                self.dirty.overlay = true;
+                self.say("Shift+Tab brings everything back");
+            }
+            "quick-menu" => {
+                let at = self.tool.at.unwrap_or((self.size.0 / 2.0, self.size.1 / 2.0));
+                self.open_radial(at.0, at.1);
+            }
+            "paint-tools" => self.choose_tools(),
+            "paint-layout" => self.arrange(),
             "before-after" => self.toggle_before(),
             "grid" => {
                 self.tool.grid = !self.tool.grid;
@@ -952,7 +997,7 @@ impl App {
                     d.ed.snapshot(format!("Snapshot {n}"));
                 }
             }
-            "to-studio" => self.set_workspace("edit"),
+            "to-studio" => self.open_studio(),
             "develop-copy" => {
                 self.dev.copied = self.photo_spec().map(|s| s.settings);
                 self.say("Develop settings copied");
@@ -993,6 +1038,7 @@ impl App {
             }
             "brush-larger" => self.brush_size(1.15),
             "brush-smaller" => self.brush_size(1.0 / 1.15),
+            _ if id.starts_with("brush-") => self.brush_command(id),
             "shortcuts" => {
                 self.page = "Shortcuts".into();
                 self.set_workspace("settings");
@@ -1035,7 +1081,7 @@ impl App {
         let above = self.d().and_then(Doc::active);
         let mut l = Layer::new(kind.label(), LayerKind::Adjustment(Adjustment::new(kind)));
         l.mask = self.d().and_then(|d| d.doc().selection.clone()).map(Mask::new);
-        self.set_workspace("edit");
+        self.open_studio();
         self.exec(Command::Add {
             layer: Box::new(l),
             above,
@@ -1046,7 +1092,7 @@ impl App {
     }
 
     fn add_effect(&mut self, kind: EffectKind) {
-        self.set_workspace("edit");
+        self.open_studio();
         let Some(l) = self.d().and_then(Doc::layer) else { return };
         if matches!(l.kind, LayerKind::Group(_) | LayerKind::Adjustment(_)) {
             self.say("Filters and styles go on layers with content");
@@ -1645,6 +1691,11 @@ pub fn connect(ui: &yarumi_ui::MainWindow) {
             match scope.as_str() {
                 "layer" => a.layer_param(&id, v, done),
                 "prop" => a.property(&id, v, &t, done),
+                "brushes" => a.brush_filter_param(&id, &t),
+                "brush" => a.brush_param(&id, v, &t),
+                "colour" => a.colour_param(&id, v, &t, done),
+                "guides" => a.guide_param(&id, v, done),
+                "radial" => a.radial_param(&id),
                 "tool" => a.tool_param(&id, v, &t),
                 "dialog" => a.dialog_param(&id, v, &t, done),
                 "develop" => a.develop_param(&id, v, &t, done),

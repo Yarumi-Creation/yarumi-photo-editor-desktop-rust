@@ -1,14 +1,15 @@
 import { ListView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Icons } from "icons.slint";
-import { App, Menu, MenuEntry, Param, ToolInfo, LayerRow, Tab, Label, PhotoRow, SideRow, RecentRow, DialogInfo } from "app.slint";
+import { App, Menu, MenuEntry, Param, ToolInfo, LayerRow, Tab, Label, PhotoRow, SideRow, RecentRow, DialogInfo, BrushRow, CelRow, TrackRow, PageRow, BoardRow, RadialRow } from "app.slint";
 import { Hint, Focus, IconButton, TextButton, KeyActivation, Field } from "widgets.slint";
 import { ParamList } from "params.slint";
 import { EditWorkspace } from "edit.slint";
+import { PaintWorkspace } from "paint.slint";
 import { LibraryWorkspace, DevelopWorkspace } from "photo.slint";
 import { HomeWorkspace, ConvertWorkspace, SettingsWorkspace } from "pages.slint";
 
-export { Theme, App, Hint, Menu, MenuEntry, Param, ToolInfo, LayerRow, Tab, Label, PhotoRow, SideRow, RecentRow, DialogInfo }
+export { Theme, App, Hint, Menu, MenuEntry, Param, ToolInfo, LayerRow, Tab, Label, PhotoRow, SideRow, RecentRow, DialogInfo, BrushRow, CelRow, TrackRow, PageRow, BoardRow, RadialRow }
 
 component EntryLine inherits Rectangle {
     in property <MenuEntry> e;
@@ -172,6 +173,7 @@ export component MainWindow inherits Window {
                     WorkspaceTab { id: "library"; label: "Library"; }
                     WorkspaceTab { id: "develop"; label: "Develop"; }
                     WorkspaceTab { id: "edit"; label: "Image Studio"; }
+                    WorkspaceTab { id: "paint"; label: "Painting Studio"; }
                     WorkspaceTab { id: "convert"; label: "Convert"; }
                     WorkspaceTab { id: "settings"; label: "Settings"; }
                 }
@@ -182,6 +184,7 @@ export component MainWindow inherits Window {
                 if App.workspace == "library": LibraryWorkspace { width: 100%; height: 100%; }
                 if App.workspace == "develop": DevelopWorkspace { width: 100%; height: 100%; focus-wanted => { keys.focus(); } }
                 if App.workspace == "edit": EditWorkspace { width: 100%; height: 100%; focus-wanted => { keys.focus(); } }
+                if App.workspace == "paint": PaintWorkspace { width: 100%; height: 100%; focus-wanted => { keys.focus(); } }
                 if App.workspace == "convert": ConvertWorkspace { width: 100%; height: 100%; }
                 if App.workspace == "settings": SettingsWorkspace { width: 100%; height: 100%; }
             }

@@ -49,7 +49,7 @@ pub fn write_gif(m: &mut Movie, looped: bool, out: impl Write) -> Result<()> {
     for i in 0..m.count {
         let mut px = m.picture(i)?;
         // Transparency is all or nothing here.
-        px.chunks_exact_mut(4).for_each(|p| {
+        px.as_chunks_mut::<4>().0.iter_mut().for_each(|p| {
             if p[3] < 128 {
                 p.fill(0);
             } else {
@@ -246,7 +246,7 @@ pub fn video(m: &mut Movie, path: &Path, matte: [u8; 3]) -> Result<()> {
         for i in 0..m.count {
             let mut px = m.picture(i)?;
             if !webm {
-                for p in px.chunks_exact_mut(4) {
+                for p in px.as_chunks_mut::<4>().0 {
                     let a = p[3] as u32;
                     (0..3).for_each(|k| p[k] = ((p[k] as u32 * a + matte[k] as u32 * (255 - a) + 127) / 255) as u8);
                     p[3] = 255;

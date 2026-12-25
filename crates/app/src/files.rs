@@ -372,7 +372,7 @@ impl App {
             let f = std::path::absolute(&f).unwrap_or(f);
             if let Some(i) = self.docs.iter().position(|d| d.path.as_ref() == Some(&f)) {
                 self.cur = i;
-                self.set_workspace("edit");
+                self.open_studio();
                 continue;
             }
             match ext(&f).as_str() {
@@ -541,7 +541,7 @@ impl App {
             a.add_doc(doc, if name.is_empty() { "Untitled" } else { &name })
                 .ed
                 .mark_saved();
-            a.set_workspace("edit");
+            a.open_studio();
             a.set_tool("brush");
             Ok(())
         })
@@ -1007,7 +1007,7 @@ impl App {
             let mut doc = Document::from_raster("Pasted", &r, depth);
             doc.color = from;
             self.add_doc(doc, "Pasted");
-            self.set_workspace("edit");
+            self.open_studio();
             return;
         }
         let Some((doc, active)) = self.d().map(|d| (d.doc().clone(), d.active())) else {
@@ -1026,7 +1026,7 @@ impl App {
             layer: Box::new(l),
             above: active,
         });
-        self.set_workspace("edit");
+        self.open_studio();
     }
 
     // ---- Closing ------------------------------------------------------------------------------------------------
@@ -1071,7 +1071,7 @@ impl App {
         self.dirty.canvas = true;
         self.dirty.overlay = true;
         self.dirty.panels = true;
-        if self.docs.is_empty() && !self.files.quitting && ["edit", "develop"].contains(&self.workspace().as_str()) {
+        if self.docs.is_empty() && !self.files.quitting && (self.studio() || self.workspace() == "develop") {
             self.set_workspace("home");
         }
     }

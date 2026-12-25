@@ -13,6 +13,8 @@ pub struct View {
     pub center: (f64, f64),
     /// Clockwise rotation in degrees.
     pub angle: f64,
+    /// Left and right exchanged, to see mistakes in a drawing.
+    pub mirror: bool,
     pub background: [f32; 3],
     pub checks: [[f32; 3]; 2],
     /// Show where highlights or shadows are clipped.
@@ -37,6 +39,7 @@ impl Default for View {
             zoom: 1.0,
             center: (0.0, 0.0),
             angle: 0.0,
+            mirror: false,
             background: [0.0; 3],
             checks: [[0.16; 3], [0.11; 3]],
             clipping: false,
@@ -52,7 +55,7 @@ impl View {
     pub fn to_canvas(&self, x: f64, y: f64) -> (f64, f64) {
         let (s, c) = self.angle.to_radians().sin_cos();
         let (dx, dy) = (
-            (x - self.width as f64 / 2.0) / self.zoom,
+            (x - self.width as f64 / 2.0) / self.zoom * self.side(),
             (y - self.height as f64 / 2.0) / self.zoom,
         );
         (self.center.0 + dx * c + dy * s, self.center.1 - dx * s + dy * c)
@@ -61,9 +64,17 @@ impl View {
         let (s, c) = self.angle.to_radians().sin_cos();
         let (dx, dy) = ((x - self.center.0) * self.zoom, (y - self.center.1) * self.zoom);
         (
-            self.width as f64 / 2.0 + dx * c - dy * s,
+            self.width as f64 / 2.0 + (dx * c - dy * s) * self.side(),
             self.height as f64 / 2.0 + dx * s + dy * c,
         )
+    }
+    fn side(&self) -> f64 {
+        if self.mirror { -1.0 } else { 1.0 }
+    }
+    /// A direction on screen, in degrees, as it is on the canvas.
+    pub fn direction(&self, deg: f64) -> f64 {
+        let d = if self.mirror { 180.0 - deg } else { deg };
+        (d - self.angle).rem_euclid(360.0)
     }
     /// Zoom by a factor, keeping the canvas point under the given screen position still.
     pub fn zoom_at(&mut self, x: f64, y: f64, factor: f64) {
@@ -103,7 +114,7 @@ impl View {
     }
     /// Pixels show as crisp squares from 200 % on.
     pub(crate) fn nearest(&self) -> bool {
-        self.zoom >= 2.0 || (self.zoom == 1.0 && self.angle == 0.0)
+        self.zoom >= 2.0 || (self.zoom == 1.0 && self.angle == 0.0 && !self.mirror)
     }
     /// Canvas area in view, clipped to the canvas.
     pub fn visible(&self, w: u32, h: u32) -> Rect {
@@ -164,6 +175,14 @@ mod tests {
         v.zoom_at(17.0, 555.0, 3.0);
         let d = v.to_canvas(17.0, 555.0);
         assert!((c.0 - d.0).abs() < 1e-9 && (c.1 - d.1).abs() < 1e-9);
+        v.mirror = true;
+        let c = v.to_canvas(17.0, 555.0);
+        let s = v.to_screen(c.0, c.1);
+        assert!((s.0 - 17.0).abs() < 1e-9 && (s.1 - 555.0).abs() < 1e-9);
+        let (o, d) = (v.to_canvas(0.0, 0.0), v.to_canvas(0.0, 1.0));
+        let down = (d.1 - o.1).atan2(d.0 - o.0).to_degrees().rem_euclid(360.0);
+        assert!((v.direction(90.0) - down).abs() < 1e-6, "{down}");
+        v.mirror = false;
         v.zoom_at(0.0, 0.0, 1e9);
         assert_eq!(v.zoom, MAX_ZOOM);
         v.angle = 0.0;

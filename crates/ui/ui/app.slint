@@ -1,7 +1,7 @@
 // Data shared with Rust. Everything the user does arrives there as a command name or a parameter change.
 
 // One control in a ParamList. `kind`: slider, toggle, choice, text, multiline, color, header, button, note, curve,
-// number, wheel, progress.
+// number, wheel, progress, swatches, pad.
 export struct Param {
     id: string,
     kind: string,
@@ -16,6 +16,10 @@ export struct Param {
     color: color,
     enabled: bool,
     open: bool,
+    // For `swatches`: `value` is the chosen one.
+    colors: [color],
+    // For `pad`: a picture to click and draw on, `max` times as high as wide.
+    picture: image,
 }
 
 export struct MenuEntry {
@@ -69,12 +73,20 @@ export struct PhotoRow {
 
 export struct SideRow { id: string, label: string, count: string, level: int, header: bool, selected: bool, icon: string }
 
+export struct BrushRow { id: string, name: string, info: string, picture: image, selected: bool, favourite: bool }
+export struct CelRow { index: int, start: int, len: int, selected: bool, empty: bool }
+export struct TrackRow { id: int, name: string, visible: bool, selected: bool, cels: [CelRow], keys: [int] }
+export struct PageRow { name: string, picture: image, selected: bool }
+// A reference picture over the canvas, in window units.
+export struct BoardRow { x: length, y: length, w: length, h: length, angle: angle, opacity: float, picture: image, mirrored: bool }
+export struct RadialRow { id: string, label: string, x: length, y: length, size: length, color: color, picture: image, brush: bool }
+
 export struct RecentRow { path: string, name: string, info: string, thumb: image }
 
 export struct DialogInfo { id: string, title: string, ok: string, other: string, cancel: string, danger: bool, busy: bool, width: length, height: length }
 
 export global App {
-    // Workspaces: home, library, develop, edit, convert, settings.
+    // Workspaces: home, library, develop, edit, paint, convert, settings.
     in-out property <string> workspace: "home";
     in property <[Menu]> menus;
     in property <string> status;
@@ -99,6 +111,7 @@ export global App {
     in property <string> overlay;
     in property <string> overlay-fill;
     in property <string> guides;
+    in property <string> guides-faint;
     in property <[Label]> labels;
     in property <bool> has-document;
     in property <string> cursor;
@@ -153,6 +166,37 @@ export global App {
     in property <[color]> swatches;
     callback pick-swatch(int);
     in property <image> wheel-image;
+
+    // Painting Studio
+    in property <[Param]> brush-filter;
+    in property <[BrushRow]> brushes;
+    in property <[Param]> brush-params;
+    in property <[Param]> colour-params;
+    in property <[Param]> guide-params;
+    in property <[Param]> board-params;
+    in property <[Param]> studio-params;
+    // preset, what (click, double, menu, star)
+    callback brush(string, string);
+    in property <bool> dock-left: true;
+    in property <bool> dock-right: true;
+    in property <bool> dock-tools: true;
+    in property <bool> dock-swap;
+    in property <length> dock-width-left: 250px;
+    in property <length> dock-width-right: 292px;
+    // What lies below the canvas: film, pages or nothing.
+    in property <string> below;
+    in property <[Param]> film-params;
+    in property <[TrackRow]> tracks;
+    in property <int> film-length: 1;
+    in property <int> film-frame;
+    // what (seek, cel, slide, length, track, place), track, drawing, frame or distance
+    callback film(string, int, int, int);
+    in property <[Param]> page-params;
+    in property <[PageRow]> pages;
+    in property <bool> pages-reversed;
+    in property <[BoardRow]> board;
+    in-out property <bool> radial-open;
+    in property <[RadialRow]> radial;
 
     // Curves: 0 all, 1 red, 2 green, 3 blue
     in-out property <int> curve-channel;

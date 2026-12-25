@@ -144,6 +144,49 @@ component Wheel inherits HorizontalLayout {
     }
 }
 
+component Swatches inherits VerticalLayout {
+    in property <string> scope;
+    in property <Param> p;
+    spacing: 3px;
+    if p.label != "": Text { text: p.label; color: Theme.text-dim; font-size: Theme.fs-small; }
+    Rectangle {
+        property <int> across: max(1, floor(self.width / 20px));
+        height: max(1, ceil(root.p.colors.length / self.across)) * 20px;
+        for c[i] in root.p.colors: Rectangle {
+            x: mod(i, parent.across) * 20px; y: floor(i / parent.across) * 20px; width: 18px; height: 18px; border-radius: 2px;
+            background: c; border-width: i == root.p.value ? 2px : 1px; border-color: i == root.p.value || t.has-hover ? Theme.text : Theme.border;
+            accessible-role: button; accessible-label: root.p.label + " " + (i + 1);
+            accessible-action-default => { App.param(root.scope, root.p.id, i, "click", true); }
+            t := TouchArea {
+                clicked => { App.param(root.scope, root.p.id, i, "click", true); }
+                pointer-event(e) => { if e.kind == PointerEventKind.up && e.button == PointerEventButton.right { App.param(root.scope, root.p.id, i, "menu", true); } }
+                changed has-hover => { Hint.text = self.has-hover ? root.p.text : ""; }
+            }
+        }
+    }
+}
+
+// Reports where the pointer is as 0 to 1: across in the number, then down and the kind of event in the text.
+component Pad inherits Rectangle {
+    in property <string> scope;
+    in property <Param> p;
+    height: min(self.width * p.max, 190px);
+    accessible-role: image;
+    accessible-label: p.label;
+    Image { height: 100%; width: min(parent.width, self.height / max(root.p.max, 0.01)); source: root.p.picture; image-fit: fill;
+        ta := TouchArea {
+            mouse-cursor: crosshair;
+            function send(kind: string) { App.param(root.scope, root.p.id, self.mouse-x / self.width, (self.mouse-y / self.height) + " " + kind, kind == "up"); }
+            moved => { self.send("move"); }
+            pointer-event(e) => {
+                if e.kind == PointerEventKind.down { self.send(e.button == PointerEventButton.right ? "menu" : "down"); }
+                if e.kind == PointerEventKind.up && e.button == PointerEventButton.left { self.send("up"); }
+            }
+            changed has-hover => { Hint.text = self.has-hover ? root.p.text : ""; }
+        }
+    }
+}
+
 export component ParamLine inherits VerticalLayout {
     in property <string> scope;
     in property <Param> p;
@@ -199,6 +242,8 @@ export component ParamLine inherits VerticalLayout {
     if p.kind == "curve": Curve { scope: root.scope; p: root.p; }
     // Hue in `value`, saturation in `min`, brightness in `max`; reported back as hue and "saturation,brightness".
     if p.kind == "picker": Picker { hue: p.value; sat: p.min; val: p.max; changed-to(h, s, v) => { App.param(root.scope, p.id, h, s + "," + v, false); } }
+    if p.kind == "swatches": Swatches { scope: root.scope; p: root.p; }
+    if p.kind == "pad": Pad { scope: root.scope; p: root.p; }
     if p.kind == "wheel": Wheel { scope: root.scope; p: root.p; }
 }
 

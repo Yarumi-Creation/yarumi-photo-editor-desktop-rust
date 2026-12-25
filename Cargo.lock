@@ -7905,6 +7905,7 @@ dependencies = [
  "yarumi-gpu",
  "yarumi-library",
  "yarumi-merge",
+ "yarumi-pen",
  "yarumi-project",
  "yarumi-ui",
  "yarumi-vector",

@@ -20,6 +20,20 @@ pub fn strings<S: AsRef<str>>(v: impl IntoIterator<Item = S>) -> ModelRc<SharedS
     })
 }
 
+/// Colours for `swatches`, shared like [`strings`].
+fn colors(v: &[[f32; 3]]) -> ModelRc<Color> {
+    thread_local!(static KNOWN: std::cell::RefCell<std::collections::HashMap<Vec<u32>, ModelRc<Color>>> = Default::default());
+    let v: Vec<u32> = v.iter().map(|c| to_color(*c).as_argb_encoded()).collect();
+    KNOWN.with_borrow_mut(|k| {
+        if k.len() > 200 {
+            k.clear();
+        }
+        k.entry(v)
+            .or_insert_with_key(|v| model(v.iter().map(|c| Color::from_argb_encoded(*c)).collect()))
+            .clone()
+    })
+}
+
 fn new(kind: &str, id: &str, label: &str) -> Param {
     Param {
         kind: kind.into(),
@@ -128,6 +142,21 @@ pub fn curve(id: &str, points: &[[f32; 2]], eval: impl Fn(f32) -> f32) -> Param 
     Param {
         text: d.into(),
         ..new("curve", id, "Curve")
+    }
+}
+pub fn swatches(id: &str, label: &str, c: &[[f32; 3]], chosen: Option<usize>) -> Param {
+    Param {
+        colors: colors(c),
+        value: chosen.map_or(-1.0, |i| i as f32),
+        ..new("swatches", id, label)
+    }
+}
+/// A picture to click and draw on, `tall` times as high as it is wide.
+pub fn pad(id: &str, label: &str, picture: slint::Image, tall: f32) -> Param {
+    Param {
+        picture,
+        max: tall,
+        ..new("pad", id, label)
     }
 }
 pub fn wheel(id: &str, label: &str, hue: f32, sat: f32) -> Param {

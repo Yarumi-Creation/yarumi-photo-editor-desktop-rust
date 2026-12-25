@@ -177,6 +177,11 @@ pub struct App {
     pub fg: [f32; 3],
     pub bg: [f32; 3],
     pub hsv: [f32; 3],
+    pub brushes: crate::brushes::State,
+    pub colour: crate::colour::State,
+    pub stylus: crate::stylus::State,
+    /// The studio last used: `edit` or `paint`.
+    pub last_studio: &'static str,
     pub dev: develop::State,
     pub lib: library::State,
     pub conv: convert::State,
@@ -234,6 +239,10 @@ impl App {
             fg: [0.0; 3],
             bg: [1.0; 3],
             hsv: [0.0; 3],
+            brushes: Default::default(),
+            colour: Default::default(),
+            stylus: Default::default(),
+            last_studio: "edit",
             dev: Default::default(),
             conv: Default::default(),
             plugins: Vec::new(),
@@ -285,7 +294,31 @@ impl App {
     pub fn workspace(&self) -> String {
         self.global(|g| g.get_workspace().to_string()).unwrap_or_default()
     }
+    /// Whether documents with layers are on screen, in either studio.
+    pub fn studio(&self) -> bool {
+        ["edit", "paint"].contains(&self.workspace().as_str())
+    }
+    /// Show a studio: the one that is open, or the one used last.
+    pub fn open_studio(&mut self) {
+        if !self.studio() {
+            self.set_workspace(self.last_studio);
+        }
+    }
+    /// Change the document in one undo step.
+    pub fn edit_doc(&mut self, name: &str, f: impl FnOnce(&mut Document)) {
+        if let Some(d) = self.dm() {
+            d.ed.edit_live(f);
+            d.ed.commit(name);
+        }
+        self.dirty.panels = true;
+        self.dirty.overlay = true;
+    }
     pub fn set_workspace(&mut self, w: &str) {
+        match w {
+            "edit" => self.last_studio = "edit",
+            "paint" => self.last_studio = "paint",
+            _ => {}
+        }
         self.global(|g| g.set_workspace(w.into()));
         if w != "develop" {
             self.leave_develop_tools();
@@ -475,6 +508,7 @@ impl App {
     }
 
     fn lut(&mut self) -> Option<DisplayLut> {
+        let grey = self.tool.grey;
         let (look, monitor, icc, proof) = (
             self.look,
             self.settings.monitor,
@@ -508,8 +542,12 @@ impl App {
                 ),
                 None => Converter::new(&space, &screen, Rendering::RelativeColorimetric),
             };
+            let mut table = c.map_err(e)?.table(LUT_SIZE, linear);
+            if grey {
+                table.iter_mut().for_each(|c| *c = [yarumi_document::blend::lum(*c); 3]);
+            }
             Ok(DisplayLut {
-                table: c.map_err(e)?.table(LUT_SIZE, linear),
+                table,
                 linear_input: linear,
             })
         };
@@ -608,7 +646,7 @@ impl App {
         if !self.jobs.is_empty() {
             self.show_jobs();
         }
-        let shown = ["edit", "develop"].contains(&self.workspace().as_str());
+        let shown = self.studio() || self.workspace() == "develop";
         if shown
             && self
                 .d()

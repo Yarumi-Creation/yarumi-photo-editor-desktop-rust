@@ -12,6 +12,7 @@ yarumi-document.workspace = true
 yarumi-formats.workspace = true
 yarumi-project.workspace = true
 yarumi-gpu.workspace = true
+yarumi-pen.workspace = true
 yarumi-ui.workspace = true
 yarumi-vector.workspace = true
 yarumi-develop.workspace = true

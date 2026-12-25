@@ -7,7 +7,7 @@ import { ParamList, ParamBar, ParamLine } from "params.slint";
 import { Canvas } from "canvas.slint";
 import { SideList } from "side.slint";
 
-component TabBar inherits Rectangle {
+export component TabBar inherits Rectangle {
     height: 27px;
     background: Theme.panel;
     HorizontalLayout {
@@ -34,7 +34,7 @@ component TabBar inherits Rectangle {
     }
 }
 
-component Toolbar inherits Rectangle {
+export component Toolbar inherits Rectangle {
     width: 64px;
     background: Theme.panel;
     border-width: 1px;
@@ -123,7 +123,7 @@ component LayerLine inherits Rectangle {
     if l.locked || ta.has-hover: IconButton { x: parent.width - 24px; width: 22px; height: 22px; icon: Icons.lock; icon-size: 13px; active: l.locked; tip: l.locked ? "Unlock layer" : "Lock layer"; clicked => { App.layer("lock", l.id, 0); } }
 }
 
-component LayersPanel inherits VerticalLayout {
+export component LayersPanel inherits VerticalLayout {
     if App.layer-params.length > 0: VerticalLayout {
         padding: 6px;
         spacing: 4px;
@@ -154,7 +154,7 @@ component LayersPanel inherits VerticalLayout {
 }
 
 
-component HistoryPanel inherits ListView {
+export component HistoryPanel inherits ListView {
     for h[i] in App.history: Rectangle {
         height: 22px;
         background: i == App.history-pos ? Theme.accent-dim : (ta.has-hover ? Theme.panel-alt : transparent);
@@ -194,7 +194,7 @@ component ColorPanel inherits VerticalLayout {
     }
 }
 
-component NavigatorPanel inherits VerticalLayout {
+export component NavigatorPanel inherits VerticalLayout {
     padding: 8px;
     Rectangle {
         background: Theme.bg; border-width: 1px; border-color: Theme.border; clip: true; min-height: 150px;
@@ -205,6 +205,13 @@ component NavigatorPanel inherits VerticalLayout {
             pointer-event(e) => { if e.kind == PointerEventKind.down { self.go(); } }
         }
     }
+}
+
+export component NoDocument inherits VerticalLayout {
+    alignment: center;
+    spacing: 10px;
+    Text { text: "No document open"; color: Theme.text; font-size: 18px; horizontal-alignment: center; }
+    HorizontalLayout { alignment: center; spacing: 8px; TextButton { text: "New…"; primary: true; clicked => { App.command("new"); } } TextButton { text: "Open…"; clicked => { App.command("open"); } } }
 }
 
 export component EditWorkspace inherits VerticalLayout {
@@ -224,12 +231,7 @@ export component EditWorkspace inherits VerticalLayout {
             Rectangle {
                 vertical-stretch: 1;
                 Canvas { width: 100%; height: 100%; focus-wanted => { root.focus-wanted(); } }
-                if !App.has-document: VerticalLayout {
-                    alignment: center;
-                    spacing: 10px;
-                    Text { text: "No document open"; color: Theme.text; font-size: 18px; horizontal-alignment: center; }
-                    HorizontalLayout { alignment: center; spacing: 8px; TextButton { text: "New…"; primary: true; clicked => { App.command("new"); } } TextButton { text: "Open…"; clicked => { App.command("open"); } } }
-                }
+                if !App.has-document: NoDocument {}
             }
         }
         if App.panels: Rectangle {

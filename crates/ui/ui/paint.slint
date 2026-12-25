@@ -1,0 +1,237 @@
+// The Painting Studio: brushes, colours and guides around the canvas, with a timeline or pages below it.
+import { ListView, ScrollView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { Icons } from "icons.slint";
+import { App, BrushRow, TrackRow, CelRow, PageRow } from "app.slint";
+import { Hint, IconButton, TextButton, Panel, PanelTabs, KeyActivation } from "widgets.slint";
+import { ParamList, ParamBar, ParamLine } from "params.slint";
+import { Canvas } from "canvas.slint";
+import { SideList } from "side.slint";
+import { TabBar, Toolbar, LayersPanel, HistoryPanel, NavigatorPanel, NoDocument } from "edit.slint";
+
+component BrushLine inherits Rectangle {
+    in property <BrushRow> b;
+    height: 42px;
+    border-radius: 3px;
+    background: b.selected ? Theme.accent-dim : (ta.has-hover ? Theme.panel-alt : transparent);
+    border-width: fs.has-focus ? 1px : 0px;
+    border-color: Theme.text;
+    accessible-role: list-item;
+    accessible-label: b.name;
+    accessible-item-selected: b.selected;
+    accessible-action-default => { App.brush(b.id, "click"); }
+    ta := TouchArea {
+        clicked => { App.brush(b.id, "click"); }
+        double-clicked => { App.brush(b.id, "double"); }
+        pointer-event(e) => { if e.kind == PointerEventKind.up && e.button == PointerEventButton.right { App.brush(b.id, "menu"); } }
+        changed has-hover => { Hint.text = self.has-hover ? b.name + " — " + b.info + "; right-click for more" : ""; }
+    }
+    fs := KeyActivation { activated => { App.brush(b.id, "click"); } }
+    Rectangle {
+        x: 4px; y: 3px; width: 108px; height: 36px; border-radius: 2px; clip: true; background: #f4f1ea;
+        Image { width: 100%; height: 100%; source: b.picture; image-fit: fill; }
+    }
+    Text { x: 118px; y: 5px; width: parent.width - 142px; height: 16px; text: b.name; color: Theme.text; font-size: Theme.fs; overflow: elide; }
+    Text { x: 118px; y: 21px; width: parent.width - 142px; height: 14px; text: b.info; color: Theme.text-faint; font-size: 10px; overflow: elide; }
+    if b.favourite || ta.has-hover: IconButton {
+        x: parent.width - 24px; y: 10px; width: 22px; height: 22px; icon-size: 13px; icon: Icons.star; active: b.favourite;
+        tip: b.favourite ? "Remove from favourites" : "Add to favourites";
+        clicked => { App.brush(b.id, "star"); }
+    }
+}
+
+component BrushPanel inherits VerticalLayout {
+    VerticalLayout {
+        padding: 6px;
+        spacing: 4px;
+        for p in App.brush-filter: ParamLine { scope: "brushes"; label-width: 0px; p: p; }
+    }
+    if App.brushes.length == 0: Text { height: 40px; text: "No brush fits the search."; color: Theme.text-dim; font-size: Theme.fs; horizontal-alignment: center; vertical-alignment: center; }
+    ListView { vertical-stretch: 1; for b in App.brushes: BrushLine { b: b; } }
+    Rectangle {
+        height: 30px;
+        background: Theme.panel-alt;
+        HorizontalLayout {
+            alignment: center;
+            spacing: 2px;
+            padding: 2px;
+            IconButton { icon: Icons.plus; tip: "Keep the present brush as a new preset"; clicked => { App.command("brush-save"); } }
+            IconButton { icon: Icons.copy; tip: "Duplicate the chosen preset"; clicked => { App.command("brush-duplicate"); } }
+            IconButton { icon: Icons.adjust; tip: "Name, category and tags"; clicked => { App.command("brush-edit"); } }
+            IconButton { icon: Icons.down; tip: "Import brushes"; clicked => { App.command("brush-import"); } }
+            IconButton { icon: Icons.up; tip: "Export the shown brushes as a bundle"; clicked => { App.command("brush-export"); } }
+            IconButton { icon: Icons.trash; tip: "Delete the chosen preset"; clicked => { App.command("brush-delete"); } }
+        }
+    }
+}
+
+component Cel inherits Rectangle {
+    in property <CelRow> c;
+    in property <int> track;
+    in property <length> cell;
+    property <bool> stretching;
+    property <int> by: ta.pressed ? round((ta.mouse-x - ta.pressed-x) / root.cell) : 0;
+    x: (c.start + (ta.pressed && !root.stretching ? root.by : 0)) * root.cell;
+    width: max(1, c.len + (ta.pressed && root.stretching ? root.by : 0)) * root.cell - 1px;
+    background: c.selected ? Theme.accent : (ta.has-hover ? Theme.accent-dim : Theme.raised);
+    border-radius: 2px;
+    border-width: 1px;
+    border-color: c.empty ? Theme.border : Theme.accent-dim;
+    accessible-role: list-item;
+    accessible-label: "Drawing at frame " + (c.start + 1) + ", " + c.len + " frames long";
+    accessible-item-selected: c.selected;
+    accessible-action-default => { App.film("cel", root.track, c.index, 0); }
+    if !c.empty: Rectangle { x: 4px; width: 5px; height: 5px; border-radius: 2.5px; background: c.selected ? Theme.text : Theme.accent; }
+    Rectangle { x: parent.width - 3px; width: 2px; background: Theme.text-faint; }
+    ta := TouchArea {
+        mouse-cursor: self.mouse-x > root.width - 7px ? ew-resize : default;
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down { root.stretching = self.mouse-x > root.width - 7px; }
+            if e.button == PointerEventButton.left && e.kind == PointerEventKind.up {
+                App.film(root.by == 0 ? "cel" : (root.stretching ? "length" : "slide"), root.track, c.index, root.by);
+            }
+        }
+        changed has-hover => { Hint.text = self.has-hover ? "Drag to move the drawing, drag its right edge to hold it longer" : ""; }
+    }
+}
+
+component Timeline inherits Rectangle {
+    background: Theme.panel;
+    property <length> cell: 14px;
+    property <length> names: 150px;
+    VerticalLayout {
+        Rectangle { height: 30px; background: Theme.panel-alt; ParamBar { scope: "film"; params: App.film-params; } }
+        flick := ScrollView {
+            vertical-stretch: 1;
+            content-width: max(self.visible-width, root.names + App.film-length * root.cell + 60px);
+            content-height: 18px + App.tracks.length * 24px + 8px;
+            // Frame numbers; clicking or dragging shows that frame.
+            Rectangle {
+                x: root.names; y: 0px; height: 18px; width: App.film-length * root.cell; background: Theme.bg;
+                for i in ceil(App.film-length / 5): Text { x: i * 5 * root.cell + 2px; height: 18px; text: i * 5 + 1; color: Theme.text-dim; font-size: 9px; vertical-alignment: center; }
+                TouchArea {
+                    function go() { App.film("seek", 0, 0, clamp(floor(self.mouse-x / root.cell), 0, App.film-length - 1)); }
+                    moved => { self.go(); }
+                    pointer-event(e) => { if e.kind == PointerEventKind.down { self.go(); } }
+                }
+            }
+            for t[i] in App.tracks: Rectangle {
+                y: 18px + i * 24px; height: 23px; width: root.names + App.film-length * root.cell;
+                background: t.selected ? Theme.panel-alt : transparent;
+                Text { x: 28px; width: root.names - 34px; text: t.name; color: t.visible ? Theme.text : Theme.text-faint; font-size: Theme.fs; overflow: elide; vertical-alignment: center; }
+                TouchArea { width: root.names; clicked => { App.film("track", t.id, 0, 0); } }
+                IconButton { x: 2px; width: 22px; height: 22px; icon: t.visible ? Icons.eye : Icons.eye-off; icon-size: 13px; tip: t.visible ? "Hide the track" : "Show the track"; clicked => { App.layer("visible", t.id, 0); } }
+                Rectangle {
+                    x: root.names; width: App.film-length * root.cell; background: #ffffff06;
+                    TouchArea { clicked => { App.film("place", t.id, 0, floor(self.mouse-x / root.cell)); } }
+                    for c in t.cels: Cel { y: 2px; height: 14px; c: c; track: t.id; cell: root.cell; }
+                    for k in t.keys: Rectangle {
+                        x: k * root.cell + root.cell / 2 - 3px; y: 16px; width: 6px; height: 6px; border-radius: 3px; background: #ffd166;
+                        TouchArea { clicked => { App.film("seek", 0, 0, k); } }
+                    }
+                }
+            }
+            Rectangle { x: root.names + App.film-frame * root.cell; y: 0px; width: root.cell; height: 18px + App.tracks.length * 24px; background: #8b5cf640; border-width: 1px; border-color: Theme.accent; }
+        }
+    }
+}
+
+component PageStrip inherits Rectangle {
+    background: Theme.panel;
+    HorizontalLayout {
+        VerticalLayout {
+            width: 150px;
+            padding: 6px;
+            spacing: 4px;
+            alignment: start;
+            for p in App.page-params: ParamLine { scope: "pages"; label-width: 60px; p: p; }
+        }
+        ScrollView {
+            horizontal-stretch: 1;
+            content-width: App.pages.length * 92px + 8px;
+            content-height: self.visible-height;
+            for p[i] in App.pages: Rectangle {
+                x: (App.pages-reversed ? App.pages.length - 1 - i : i) * 92px + 4px; y: 6px; width: 86px; height: 116px; border-radius: 3px;
+                background: p.selected ? Theme.accent-dim : (ta.has-hover ? Theme.panel-alt : transparent);
+                border-width: fs.has-focus ? 1px : 0px; border-color: Theme.text;
+                accessible-role: list-item;
+                accessible-label: p.name;
+                accessible-item-selected: p.selected;
+                accessible-action-default => { App.side("pages", i, "click"); }
+                Image { x: 5px; y: 5px; width: 76px; height: 90px; source: p.picture; image-fit: contain; }
+                Text { x: 4px; y: 97px; width: parent.width - 8px; height: 16px; text: p.name; color: Theme.text; font-size: Theme.fs-small; horizontal-alignment: center; overflow: elide; }
+                ta := TouchArea { clicked => { App.side("pages", i, "click"); } }
+                fs := KeyActivation { activated => { App.side("pages", i, "click"); } }
+            }
+        }
+    }
+}
+
+component LeftDock inherits Rectangle {
+    background: Theme.panel;
+    VerticalLayout {
+        left := PanelTabs { titles: ["Brushes", "Brush settings"]; }
+        if left.current == 0: BrushPanel { vertical-stretch: 1; }
+        if left.current == 1: ParamList { vertical-stretch: 1; scope: "brush"; params: App.brush-params; label-width: 88px; }
+    }
+}
+
+component RightDock inherits Rectangle {
+    VerticalLayout {
+        Panel {
+            vertical-stretch: 3;
+            min-height: 150px;
+            preferred-height: 420px;
+            VerticalLayout {
+                top := PanelTabs { titles: ["Colour", "Guides", "Board", "Studio", "View"]; }
+                if top.current == 0: ParamList { vertical-stretch: 1; scope: "colour"; params: App.colour-params; label-width: 62px; }
+                if top.current == 1: ParamList { vertical-stretch: 1; scope: "guides"; params: App.guide-params; }
+                if top.current == 2: ParamList { vertical-stretch: 1; scope: "board"; params: App.board-params; }
+                if top.current == 3: ParamList { vertical-stretch: 1; scope: "studio"; params: App.studio-params; }
+                if top.current == 4: NavigatorPanel { vertical-stretch: 1; }
+            }
+        }
+        Panel {
+            vertical-stretch: 2;
+            min-height: 170px;
+            preferred-height: 330px;
+            VerticalLayout {
+                low := PanelTabs { titles: ["Layers", App.properties-title == "" ? "Properties" : App.properties-title, "History"]; }
+                if low.current == 0: LayersPanel { vertical-stretch: 1; }
+                if low.current == 1: ParamList { vertical-stretch: 1; scope: "prop"; params: App.properties; }
+                if low.current == 2: HistoryPanel { vertical-stretch: 1; }
+            }
+        }
+    }
+}
+
+export component PaintWorkspace inherits VerticalLayout {
+    callback focus-wanted;
+    property <bool> brushes: App.panels && App.dock-left;
+    property <bool> panels: App.panels && App.dock-right;
+    if !App.fullscreen: Rectangle {
+        height: 34px;
+        background: Theme.panel;
+        Rectangle { y: parent.height - 1px; height: 1px; background: Theme.border; }
+        ParamBar { scope: "tool"; params: App.tool-params; }
+    }
+    HorizontalLayout {
+        vertical-stretch: 1;
+        if App.panels && App.dock-tools: Toolbar {}
+        if root.brushes && !App.dock-swap: LeftDock { width: App.dock-width-left; }
+        if root.panels && App.dock-swap: RightDock { width: App.dock-width-right; }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            if !App.fullscreen: TabBar {}
+            Rectangle {
+                vertical-stretch: 1;
+                Canvas { width: 100%; height: 100%; focus-wanted => { root.focus-wanted(); } }
+                if !App.has-document: NoDocument {}
+            }
+            if App.panels && App.below == "film": Timeline { height: 190px; }
+            if App.panels && App.below == "pages": PageStrip { height: 146px; }
+        }
+        if root.brushes && App.dock-swap: LeftDock { width: App.dock-width-left; }
+        if root.panels && !App.dock-swap: RightDock { width: App.dock-width-right; }
+    }
+}

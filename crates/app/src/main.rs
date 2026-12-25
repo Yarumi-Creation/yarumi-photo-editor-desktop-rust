@@ -1,20 +1,25 @@
 //! Yarumi Photo: start-up and wiring of the window to the application state.
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
+mod brushes;
+mod colour;
 mod commands;
 mod convert;
 mod develop;
 mod dialogs;
 mod extensions;
 mod files;
+mod guides;
 mod jobs;
 mod library;
 mod merge;
+mod paint;
 mod panels;
 mod params;
 mod prefs;
 mod settings;
 mod state;
+mod stylus;
 mod theme;
 mod tools;
 mod update;
@@ -108,10 +113,18 @@ fn connect(ui: &MainWindow) {
                 a.tool_cancel();
                 a.cur = i as usize;
                 let photo = a.d().is_some_and(|d| App::photo_only(d.doc()));
-                a.set_workspace(if photo { "develop" } else { "edit" });
+                if photo && a.workspace() != "paint" {
+                    a.set_workspace("develop");
+                } else {
+                    a.open_studio();
+                    a.dirty.canvas = true;
+                    a.dirty.panels = true;
+                    a.dirty.overlay = true;
+                }
             }
         })
     });
+    g.on_brush(|key, what| with(|a| a.brush_action(&key, &what)));
     g.on_close_tab(|i| with(|a| a.close(i as usize)));
     g.on_select_tool(|t| with(|a| a.set_tool(&t)));
     g.on_layer(|what, id, extra| with(|a| a.layer_action(&what, id, extra)));
@@ -247,7 +260,7 @@ fn run() -> Result<(), String> {
     let ui = MainWindow::new().map_err(|e| e.to_string())?;
     let g = ui.global::<yarumi_ui::App>();
     panels::install(&g);
-    panels::sync(&g.get_tools(), tools::rows());
+
     g.set_version(env!("CARGO_PKG_VERSION").into());
     g.set_wheel_image(wheel());
 
@@ -256,6 +269,7 @@ fn run() -> Result<(), String> {
     tracing::info!("drawing with {}", a.backend());
     a.apply_settings();
     a.dev.presets = develop::load_presets(&a.folders.dir("presets"));
+    a.load_brushes();
     a.find_extensions();
     let catalog = a.folders_catalog();
     if let Err(e) = a.lib.open(&catalog) {
@@ -277,6 +291,7 @@ fn run() -> Result<(), String> {
         t
     };
     let _tick = every(120, App::tick);
+    let _spray = every(33, App::hold_stroke);
     let _minute = every(60_000, |a| {
         a.minutes += 1;
         if a.settings.autosave > 0 && a.minutes % a.settings.autosave == 0 {
@@ -285,6 +300,16 @@ fn run() -> Result<(), String> {
     });
     with(|a| {
         a.dirty.panels = true;
+        yarumi_pen::reject_palms(a.settings.pen.palms);
+        let t = slint::Timer::default();
+        t.start(slint::TimerMode::Repeated, Duration::from_millis(100), || {
+            with(|a| {
+                if a.attach_pen() {
+                    a.timers.clear();
+                }
+            })
+        });
+        a.timers.push(t);
         if !open.is_empty() {
             a.open_paths(open, photo);
         }

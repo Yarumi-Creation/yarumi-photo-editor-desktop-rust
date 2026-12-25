@@ -7,10 +7,12 @@ use std::f64::consts::PI;
 use std::fmt::Write;
 use std::sync::Arc;
 use yarumi_develop::Shape as Local;
+use yarumi_document::assist::Snap;
 use yarumi_document::composite::{flatten, flatten_area};
 use yarumi_document::layer::Source;
 use yarumi_document::paint::{Brush, Mode, Stroke, Symmetry, Warp};
 use yarumi_document::select::{self, Combine};
+use yarumi_document::steady::Sample;
 use yarumi_document::transform::Mat3;
 use yarumi_document::{
     BlendMode, Command, Document, Layer, LayerId, LayerKind, Plane, Raster, Rect, TileMap, edit, retouch,
@@ -79,6 +81,7 @@ pub const TOOLS: &[Tool] = &[
     t!("pen" "Pen" "P" "M 3 13 L 5 6 L 10 3 L 13 6 L 10 11 Z M 3 13 L 7.5 8.5 M 9 2 L 14 7" "Click for corners, drag for curves; click the first point to close, Enter to finish."),
     t!("eyedropper" "Colour picker" "I" "M 2 14 L 3 11 L 8.5 5.5 L 10.5 7.5 L 5 13 Z M 8 4 L 12 8 M 10 6 L 12.5 2.5 Q 14 2 13.5 3.5 Z" "Click to pick the foreground colour, with Alt the background."),
     t!("sampler" "Colour samples" "I" "M 8 2 L 8 6 M 8 10 L 8 14 M 2 8 L 6 8 M 10 8 L 14 8 M 8 7 L 9 8 L 8 9 L 7 8 Z" "Click to watch a point in the Info panel (up to four); Alt+click removes it."),
+    t!("guide" "Drawing guides" "" "M 1.5 8 L 14.5 2.5 M 1.5 8 L 14.5 13.5 M 1.5 8 L 14.5 8 M 10 4.4 L 10 11.6" "Drag the handles; Shift turns in steps. Add guides in the Guides panel of the Painting Studio."),
     t!("measure" "Measure" "I" "M 1.5 10.5 L 10.5 1.5 L 14.5 5.5 L 5.5 14.5 Z M 4 8 L 5.5 9.5 M 6 6 L 8 8 M 8 4 L 9.5 5.5" "Drag to measure distance and angle."),
     t!("hand" "Pan" "H" "M 4 9 L 4 5 M 6 8 L 6 2.5 M 8 8 L 8 2 M 10 8 L 10 3 M 12 9 L 12 5 M 4 9 L 2.5 8 L 5 13.5 L 11 13.5 Q 12.5 11 12 9" "Drag to move the view; Space does this with any tool."),
     t!("zoom" "Zoom" "Z" "M 10.3 10.3 L 14.5 14.5 M 11.5 6.8 Q 11.5 11.5 6.8 11.5 Q 2 11.5 2 6.8 Q 2 2 6.8 2 Q 11.5 2 11.5 6.8 M 5 6.8 L 8.6 6.8 M 6.8 5 L 6.8 8.6" "Click to enlarge, Alt+click to reduce."),
@@ -113,8 +116,38 @@ enum Target {
 }
 
 pub struct Painting {
-    stroke: Stroke,
+    pub stroke: Stroke,
     target: Target,
+    /// Drawing guides the stroke follows.
+    snap: Option<Snap>,
+    fed: bool,
+}
+
+impl Painting {
+    fn feed(&mut self, s: Sample) {
+        let Some(k) = &mut self.snap else {
+            self.fed = true;
+            return self.stroke.push(s);
+        };
+        // Which line to follow is known once the stroke has a direction.
+        if let Some((first, q)) = k.at([s.x as f64, s.y as f64]) {
+            for q in first.into_iter().chain([q]) {
+                self.fed = true;
+                self.stroke.push(Sample {
+                    x: q[0] as f32,
+                    y: q[1] as f32,
+                    ..s
+                });
+            }
+        }
+    }
+    fn finish(&mut self) {
+        if let (false, Some(k)) = (self.fed, &self.snap) {
+            let q = k.tap();
+            self.stroke.add(q[0] as f32, q[1] as f32, 1.0);
+        }
+        self.stroke.finish();
+    }
 }
 
 pub enum Drag {
@@ -143,6 +176,13 @@ pub enum Drag {
         quad: [P; 4],
     },
     Guide(usize),
+    Assist {
+        guide: usize,
+        /// One handle, or all of it.
+        part: Option<usize>,
+        from: P,
+        points: Vec<[f64; 2]>,
+    },
     Handle(usize),
     Node {
         i: usize,
@@ -189,6 +229,8 @@ pub struct State {
     pub grid: bool,
     pub clipping: bool,
     pub quick_mask: bool,
+    /// Show the picture without colours.
+    pub grey: bool,
 }
 
 impl Default for State {
@@ -213,6 +255,7 @@ impl Default for State {
             grid: false,
             clipping: false,
             quick_mask: false,
+            grey: false,
         }
     }
 }
@@ -229,6 +272,7 @@ const OPTIONS: &[(&str, f32)] = &[
     ("text-size", 64.0),
     ("aligned", 1.0),
     ("pick-size", 1.0),
+    ("follow", 1.0),
 ];
 
 impl State {
@@ -240,6 +284,12 @@ impl State {
     }
     fn on(&self, id: &str) -> bool {
         self.opt(id) > 0.5
+    }
+    /// Use another tool until [`App::release`].
+    pub fn hold(&mut self, id: &str) {
+        if self.held.is_none() && matches!(self.drag, Drag::None) {
+            self.held = Some(std::mem::replace(&mut self.id, id.into()));
+        }
     }
     pub fn stroking(&self) -> bool {
         matches!(self.drag, Drag::Paint(_))
@@ -304,13 +354,14 @@ fn start_brush(id: &str) -> Brush {
     }
 }
 
-const SYMMETRY: [(&str, Symmetry); 6] = [
+const SYMMETRY: [(&str, Symmetry); 7] = [
     ("No symmetry", Symmetry::None),
     ("Left / right", Symmetry::Vertical),
     ("Top / bottom", Symmetry::Horizontal),
     ("Four ways", Symmetry::Both),
     ("Radial, 6", Symmetry::Radial(6)),
     ("Radial, 12", Symmetry::Radial(12)),
+    ("Kaleidoscope", Symmetry::Kaleidoscope(6)),
 ];
 const RATIOS: [(&str, f64); 10] = [
     ("Any shape", 0.0),
@@ -325,9 +376,48 @@ const RATIOS: [(&str, f64); 10] = [
     ("9 : 16", 9.0 / 16.0),
 ];
 
-pub fn rows() -> Vec<ToolInfo> {
+/// What the Painting Studio shows at first.
+const PAINT_TOOLS: &[&str] = &[
+    "brush",
+    "pencil",
+    "eraser",
+    "smudge",
+    "mixer",
+    "eyedropper",
+    "bucket",
+    "gradient",
+    "lasso",
+    "polygon-lasso",
+    "rect-select",
+    "wand",
+    "move",
+    "transform",
+    "warp",
+    "line",
+    "rect",
+    "ellipse",
+    "polygon",
+    "pen",
+    "text",
+    "guide",
+    "hand",
+    "zoom",
+    "rotate-view",
+    "crop",
+];
+
+pub fn shown_in_paint(chosen: &[String], id: &str) -> bool {
+    if chosen.is_empty() {
+        PAINT_TOOLS.contains(&id)
+    } else {
+        chosen.iter().any(|c| c == id)
+    }
+}
+
+pub fn rows(shown: impl Fn(&str) -> bool) -> Vec<ToolInfo> {
     TOOLS
         .iter()
+        .filter(|t| shown(t.id))
         .map(|t| ToolInfo {
             id: t.id.into(),
             label: t.label.into(),
@@ -365,7 +455,7 @@ pub fn params(a: &App) -> Vec<Param> {
                 RATIOS.iter().map(|r| r.0),
                 t.opt("ratio") as usize,
             ));
-            if a.workspace() == "edit" {
+            if a.studio() {
                 v.push(p::toggle("perspective", "Perspective", t.on("perspective")));
             }
             v.push(p::primary("apply", "Crop"));
@@ -470,7 +560,9 @@ pub fn params(a: &App) -> Vec<Param> {
                     BlendMode::ALL.iter().position(|m| *m == b.blend).unwrap_or(0),
                 ));
             }
-            v.push(p::button("b-more", "Brush settings…"));
+            if a.workspace() == "edit" {
+                v.push(p::button("b-more", "Brush settings…"));
+            }
         }
         if ["brush", "pencil", "mixer", "clone"].contains(&id) {
             v.push(p::toggle("lock-alpha", "Keep transparency", t.on("lock-alpha")));
@@ -627,15 +719,15 @@ fn poly(points: &[P], canvas: Rect) -> Plane {
 }
 
 impl App {
-    fn pos(&self, x: f64, y: f64) -> Option<P> {
+    pub fn pos(&self, x: f64, y: f64) -> Option<P> {
         Some(self.d()?.view.to_canvas(x * self.scale, y * self.scale))
     }
-    fn screen(&self, d: &Doc, p: P) -> P {
+    pub fn screen(&self, d: &Doc, p: P) -> P {
         let s = d.view.to_screen(p.0, p.1);
         (s.0 / self.scale, s.1 / self.scale)
     }
     /// A distance on screen, in canvas pixels.
-    fn reach(&self, px: f64) -> f64 {
+    pub fn reach(&self, px: f64) -> f64 {
         self.d().map_or(px, |d| px * self.scale / d.view.zoom)
     }
     fn combine(&self, shift: bool, alt: bool) -> Combine {
@@ -736,85 +828,13 @@ impl App {
             "opacity" => brush.opacity = v / 100.0,
             "symmetry" => brush.symmetry = SYMMETRY[(v as usize).min(SYMMETRY.len() - 1)].1,
             "blend" => brush.blend = BlendMode::ALL[(v as usize).min(BlendMode::ALL.len() - 1)],
-            "more" => return self.brush_dialog(),
+            "more" => {
+                self.open_groups.insert("brush Tip".into());
+                return self.set_workspace("paint");
+            }
             _ => return,
         }
         self.tool.brushes.insert(self.tool.id.clone(), brush);
-    }
-
-    fn brush_dialog(&mut self) {
-        let show = |b: &Brush, names: &[String], i: usize| {
-            let pc = |id: &str, l: &str, v: f32| p::slider(id, l, v * 100.0, 0.0, 100.0, 0.0, 0);
-            vec![
-                p::choice(
-                    "preset",
-                    "Brush",
-                    ["Current"].iter().map(|s| s.to_string()).chain(names.iter().cloned()),
-                    i,
-                ),
-                p::hinted("name", "Save as", "", "Name to keep this brush"),
-                p::slider("flow", "Flow", b.flow * 100.0, 1.0, 100.0, 100.0, 0),
-                p::slider("spacing", "Spacing", b.spacing * 100.0, 1.0, 300.0, 10.0, 0),
-                pc("smoothing", "Steady line", b.smoothing),
-                p::slider("roundness", "Roundness", b.roundness * 100.0, 5.0, 100.0, 100.0, 0),
-                p::slider("angle", "Angle", b.angle, -180.0, 180.0, 0.0, 0),
-                pc("scatter", "Scatter", b.scatter / 2.0),
-                pc("size_jitter", "Vary size", b.size_jitter),
-                pc("angle_jitter", "Vary angle", b.angle_jitter),
-                pc("opacity_jitter", "Vary opacity", b.opacity_jitter),
-                pc("hue_jitter", "Vary hue", b.hue_jitter),
-                pc("texture", "Texture", b.texture),
-                p::toggle("pressure_size", "Pen pressure changes the size", b.pressure_size),
-                p::toggle(
-                    "pressure_opacity",
-                    "Pen pressure changes the opacity",
-                    b.pressure_opacity,
-                ),
-            ]
-        };
-        let read = |b: &Brush, v: &p::Values| Brush {
-            flow: v.num("flow") / 100.0,
-            spacing: v.num("spacing") / 100.0,
-            smoothing: v.num("smoothing") / 100.0,
-            roundness: v.num("roundness") / 100.0,
-            angle: v.num("angle"),
-            scatter: v.num("scatter") / 50.0,
-            size_jitter: v.num("size_jitter") / 100.0,
-            angle_jitter: v.num("angle_jitter") / 100.0,
-            opacity_jitter: v.num("opacity_jitter") / 100.0,
-            hue_jitter: v.num("hue_jitter") / 100.0,
-            texture: v.num("texture") / 100.0,
-            pressure_size: v.on("pressure_size"),
-            pressure_opacity: v.on("pressure_opacity"),
-            ..b.clone()
-        };
-        let mut presets: Vec<(String, Brush)> = ready_brushes();
-        presets.extend(self.settings.brushes.iter().map(|(n, b)| (n.clone(), b.clone())));
-        let names: Vec<String> = presets.iter().map(|p| p.0.clone()).collect();
-        let start = self.tool.brush();
-        let base = start.clone();
-        let list = presets.clone();
-        let d = crate::dialogs::Dialog::new("Brush settings", "OK", show(&start, &names, 0), move |a, v| {
-            let i = v.index("preset");
-            let mut from = base.clone();
-            if let Some((_, b)) = i.checked_sub(1).and_then(|i| list.get(i)) {
-                from = b.clone();
-            }
-            let b = read(&from, v);
-            let name = v.text("name").trim().to_string();
-            if !name.is_empty() {
-                a.settings.brushes.insert(name, b.clone());
-                a.settings.save(&a.folders);
-            }
-            a.tool.brushes.insert(a.tool.id.clone(), b);
-            a.dirty.panels = true;
-            Ok(())
-        })
-        .changing(move |_, id, v| {
-            let i = v.index("preset").checked_sub(1).filter(|_| id == "preset")?;
-            Some(show(&presets.get(i)?.1, &names, i + 1))
-        });
-        self.show(d);
     }
 
     /// The whole picture as pixels, kept until the document changes.
@@ -872,15 +892,22 @@ impl App {
             return;
         }
         self.tool.at = Some(s);
+        if self.read_pen(kind, s.0, s.1) {
+            return;
+        }
         let Some(p) = self.pos(s.0, s.1) else { return };
         match (kind, button) {
             ("down", "middle") => self.tool.drag = Drag::Pan(s),
             ("down", "left") => self.down(s, p, shift, ctrl, alt),
+            ("down", _) if self.workspace() == "paint" => self.open_radial(s.0, s.1),
             ("down", _) => {}
             ("move", _) => self.moved(s, p, shift, ctrl, alt),
             ("up", _) => {
                 self.moved(s, p, shift, ctrl, alt);
                 self.up(p, shift, alt);
+                if self.tool.held.is_some() && self.tool.id == "eraser" {
+                    self.release();
+                }
             }
             ("double", _) => match self.tool.id.as_str() {
                 "polygon-lasso" | "magnetic-lasso" | "pen" => self.tool_apply(),
@@ -1063,6 +1090,7 @@ impl App {
                 }
             }
             "wb" => self.pick_white(p),
+            "guide" => self.guide_down(p),
             "local-brush" => {
                 self.tool.drag = Drag::Dabs(Vec::new());
                 self.local_dab(p, true);
@@ -1101,7 +1129,9 @@ impl App {
                 self.dirty.canvas = true;
             }
             Drag::Paint(pt) => {
-                pt.stroke.add(p.0 as f32, p.1 as f32, self.pressure);
+                for s in std::mem::take(&mut self.stylus.samples) {
+                    pt.feed(s);
+                }
                 self.show_stroke();
             }
             Drag::Span { from, to } => {
@@ -1172,6 +1202,7 @@ impl App {
                     g.1 = if g.0 { p.1 } else { p.0 }.round();
                 }
             }
+            Drag::Assist { .. } => self.guide_drag(p, shift),
             Drag::Handle(h) => {
                 let h = *h;
                 self.move_local_handle(h, p, false);
@@ -1276,6 +1307,11 @@ impl App {
                     d.ed.commit("Move");
                 }
             }
+            Drag::Assist { .. } => {
+                if let Some(d) = self.dm() {
+                    d.ed.commit("Move guide");
+                }
+            }
             Drag::Handle(h) => self.move_local_handle(h, p, true),
             Drag::MoveShape { from, shape } => self.move_shape(from, p, shape, true),
             Drag::Node { i, part } => self.move_node(i, part, p, true),
@@ -1331,13 +1367,24 @@ impl App {
 
     /// Space held down turns any tool into the hand.
     pub fn hold_hand(&mut self, on: bool) {
-        if on && self.tool.held.is_none() && matches!(self.tool.drag, Drag::None) {
-            self.tool.held = Some(std::mem::replace(&mut self.tool.id, "hand".into()));
-        } else if !on && let Some(t) = self.tool.held.take() {
+        if on {
+            self.tool.hold("hand");
+        } else {
+            self.release();
+        }
+    }
+    /// Back to the tool from before one was held.
+    fn release(&mut self) {
+        if let Some(t) = self.tool.held.take() {
             self.tool.id = t;
             if matches!(self.tool.drag, Drag::Pan(_)) {
                 self.tool.drag = Drag::None;
             }
+        }
+    }
+    pub fn pick_at(&mut self, x: f64, y: f64) {
+        if let Some(c) = self.pos(x, y).and_then(|p| self.color_at(p, 1)) {
+            self.set_fg(self.doc_to_screen([c[0], c[1], c[2]]));
         }
     }
 
@@ -1813,8 +1860,15 @@ impl App {
 
     fn begin_stroke(&mut self, p: P, line: bool) {
         let id = self.tool.id.clone();
-        let brush = self.tool.brush();
-        let fg = self.to_doc(self.fg);
+        let mut brush = self.tool.brush();
+        let (snap, mirror) = self.stroke_guides(p);
+        let axis = mirror.filter(|_| brush.symmetry == Symmetry::None).map(|m| {
+            brush.symmetry = m.symmetry;
+            m.axis()
+        });
+        let only = self.d().and_then(|d| d.doc().palette.as_ref()).filter(|p| p.only);
+        let fg = only.and_then(|p| Some(yarumi_document::palette::float(p.colors[p.nearest(self.fg)?])));
+        let fg = self.to_doc(fg.unwrap_or(self.fg));
         let Some(d) = self.d() else { return };
         let (doc, sel) = (d.doc().clone(), d.doc().selection.clone());
         let gray = [yarumi_document::blend::lum(self.fg); 3];
@@ -1897,11 +1951,30 @@ impl App {
             );
             (s, Target::Layer(l))
         };
-        let mut pt = Painting { stroke, target };
-        if line && let Some(l) = self.tool.last {
-            pt.stroke.add(l.0 as f32, l.1 as f32, self.pressure);
+        let mut pt = Painting {
+            stroke,
+            target,
+            snap: snap.filter(|_| !line),
+            fed: false,
+        };
+        pt.stroke.set_unit(self.reach(1.0) as f32);
+        pt.stroke.set_wrap(self.tool.on("wrap"));
+        if let Some((x, y, a)) = axis {
+            pt.stroke.set_axis(x as f32, y as f32, a as f32);
         }
-        pt.stroke.add(p.0 as f32, p.1 as f32, self.pressure);
+        if line && let (Some(l), Some(s)) = (self.tool.last, self.stylus.samples.first()) {
+            pt.stroke.push(Sample {
+                x: l.0 as f32,
+                y: l.1 as f32,
+                ..*s
+            });
+        }
+        std::mem::take(&mut self.stylus.samples)
+            .into_iter()
+            .for_each(|s| pt.feed(s));
+        if ["brush", "pencil", "mixer"].contains(&id.as_str()) {
+            self.remember_color();
+        }
         self.tool.drag = Drag::Paint(Box::new(pt));
         self.show_stroke();
     }
@@ -1913,9 +1986,22 @@ impl App {
         self.dirty.canvas = true;
     }
 
+    /// An airbrush sprays on while the pointer rests.
+    pub fn hold_stroke(&mut self) {
+        if self.stylus.fed.elapsed().as_millis() < 45 {
+            return;
+        }
+        if let Drag::Paint(pt) = &mut self.tool.drag
+            && pt.stroke.brush().airbrush
+        {
+            pt.stroke.hold(0.033);
+            self.show_stroke();
+        }
+    }
+
     fn end_stroke(&mut self, mut pt: Painting) {
         self.tool.last = self.tool.at.and_then(|s| self.pos(s.0, s.1));
-        pt.stroke.finish();
+        pt.finish();
         let Some(d) = self.docs.get_mut(self.cur) else { return };
         put_stroke(d, &mut pt);
         self.dirty.panels = true;
@@ -2569,11 +2655,12 @@ impl App {
                 g.set_overlay("".into());
                 g.set_overlay_fill("".into());
                 g.set_guides("".into());
+                g.set_guides_faint("".into());
                 crate::panels::sync(&g.get_labels(), Vec::new());
             });
             return;
         };
-        let (mut o, mut fill, mut guides) = (String::new(), String::new(), String::new());
+        let (mut o, mut fill, mut guides, mut faint) = (String::new(), String::new(), String::new(), String::new());
         let mut labels: Vec<Label> = Vec::new();
         let at = |p: P| self.screen(d, p);
         let path = |o: &mut String, pts: &[P], close: bool| {
@@ -2627,6 +2714,21 @@ impl App {
         d.guides.iter().for_each(&mut line);
         if let Drag::Move { snap, .. } = &self.tool.drag {
             snap.iter().for_each(&mut line);
+        }
+        let (w, h) = d.shown_size();
+        for l in crate::guides::composition(self.tool.opt("composition") as usize, w, h) {
+            path(&mut faint, &l, false);
+        }
+        let seen = self.canvas_view(d);
+        for a in d.doc().assists.iter().filter(|a| a.on || self.tool.id == "guide") {
+            let (own, grid) = a.drawing(seen);
+            let line =
+                |o: &mut String, l: &Vec<[f64; 2]>| path(o, &l.iter().map(|q| (q[0], q[1])).collect::<Vec<_>>(), false);
+            own.iter().for_each(|l| line(&mut guides, l));
+            grid.iter().for_each(|l| line(&mut faint, l));
+            if self.tool.id == "guide" {
+                a.points.iter().for_each(|q| square(&mut o, at((q[0], q[1]))));
+            }
         }
         let size = |a: P, b: P| format!("{:.0} × {:.0}", (a.0 - b.0).abs(), (a.1 - b.1).abs());
         let id = self.tool.id.as_str();
@@ -2784,6 +2886,7 @@ impl App {
             g.set_overlay(o.into());
             g.set_overlay_fill(fill.into());
             g.set_guides(guides.into());
+            g.set_guides_faint(faint.into());
             g.set_info(info.into());
             g.set_ruler_path(rp.into());
             crate::panels::sync(&g.get_labels(), labels);
@@ -2842,7 +2945,7 @@ impl App {
 
     fn ruler(&self, d: &Doc) -> (Vec<Label>, Vec<Label>, String) {
         // Rulers are only meaningful on an unrotated view.
-        if d.view.angle != 0.0 {
+        if d.view.angle != 0.0 || d.view.mirror {
             return Default::default();
         }
         let z = d.view.zoom / self.scale;
@@ -2938,93 +3041,6 @@ fn merge(t: &mut TileMap, patch: TileMap, area: Rect, depth: yarumi_document::De
         })
         .collect();
     t.set(new);
-}
-
-/// Brushes made for this program.
-fn ready_brushes() -> Vec<(String, Brush)> {
-    let b = Brush::default();
-    [
-        (
-            "Round, hard",
-            Brush {
-                hardness: 1.0,
-                spacing: 0.05,
-                ..b.clone()
-            },
-        ),
-        (
-            "Round, soft",
-            Brush {
-                hardness: 0.0,
-                spacing: 0.05,
-                ..b.clone()
-            },
-        ),
-        (
-            "Airbrush",
-            Brush {
-                hardness: 0.0,
-                flow: 0.08,
-                size: 120.0,
-                spacing: 0.05,
-                ..b.clone()
-            },
-        ),
-        (
-            "Flat pen",
-            Brush {
-                roundness: 0.2,
-                angle: 45.0,
-                hardness: 1.0,
-                spacing: 0.03,
-                ..b.clone()
-            },
-        ),
-        (
-            "Chalk",
-            Brush {
-                texture: 0.8,
-                hardness: 0.9,
-                size_jitter: 0.1,
-                spacing: 0.06,
-                ..b.clone()
-            },
-        ),
-        (
-            "Spatter",
-            Brush {
-                scatter: 1.2,
-                size_jitter: 0.8,
-                opacity_jitter: 0.4,
-                spacing: 0.4,
-                ..b.clone()
-            },
-        ),
-        (
-            "Confetti",
-            Brush {
-                scatter: 1.5,
-                hue_jitter: 1.0,
-                angle_jitter: 1.0,
-                roundness: 0.5,
-                spacing: 0.8,
-                hardness: 1.0,
-                ..b.clone()
-            },
-        ),
-        (
-            "Steady line",
-            Brush {
-                smoothing: 0.85,
-                hardness: 0.95,
-                spacing: 0.03,
-                ..b
-            },
-        ),
-    ]
-    .into_iter()
-    .map(|(n, b)| (n.to_string(), b))
-    .collect()
 }
 
 #[cfg(test)]

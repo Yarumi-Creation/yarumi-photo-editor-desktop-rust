@@ -8,12 +8,13 @@ use crate::{panels, theme};
 use yarumi_develop::Output;
 use yarumi_ui::SideRow;
 
-const PAGES: [&str; 9] = [
+const PAGES: [&str; 10] = [
     "Appearance",
     "Performance",
     "Colour",
     "Files",
     "Canvas",
+    "Drawing tablet",
     "Shortcuts",
     "Plugins",
     "AI models",
@@ -128,6 +129,7 @@ impl App {
                 p::toggle("rulers", "Rulers", s.rulers),
                 p::toggle("snapping", "Snap to edges and guides", s.snapping),
             ],
+            "Drawing tablet" => self.pen_params(),
             "Shortcuts" => {
                 let mut v = vec![
                     p::note("Write keys like Ctrl+Shift+S, F6 or B. Empty removes a shortcut."),
@@ -369,6 +371,7 @@ impl App {
                     Ok(())
                 });
             }
+            _ if id.starts_with("pen-") => self.pen_setting(&id[4..], v),
             _ => match id.strip_prefix("key:") {
                 Some(c) => return self.set_key(c, t),
                 None => return,
