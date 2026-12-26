@@ -727,7 +727,7 @@ impl App {
             .filter(|(_, x)| x.visible && !x.locked && x.label() != "Group" && same(x))
             .map(|(_, x)| x.id)
             .collect();
-        self.say(&format!("{} objects chosen", v.len()));
+        self.say(&format!("Objects chosen: {}", v.len()));
         self.choose_objects(v);
     }
 

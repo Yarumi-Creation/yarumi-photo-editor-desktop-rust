@@ -43,14 +43,15 @@ Nobody has used the program for daily work yet.
 | Vector Studio: several fills and strokes, gradients, corners, clipping, order, locking, converting to paths | test, partly window |
 | Vector Studio: editing points and lines, pencil, knife, scissors, joining, gradient ends on the canvas | test, window |
 | Vector Studio: subtracting, live combined shapes, shape builder, outlining strokes | test, window |
-| Vector Studio: uniting, intersecting, excluding, dividing, trimming, merging, cropping, joining as one path | test, not tried in the window |
+| Vector Studio: uniting, intersecting, excluding, dividing, trimming, merging, cropping, joining as one path | test, window |
 | Vector Studio: artboards (drawing, duplicating with objects, exporting), aligning, equal gaps, snapping to objects and artboards | test, window |
 | Vector Studio: symbols with copies that follow, paints to swatches, area text, text on a path, font browser | test, window |
 | Vector Studio: styles, text styles, letters set differently, columns, OpenType features, taking assets from a project, arranging artboards | test, not tried in the window |
 | Vector Studio: adding effects, filling with a pattern, brushes on lines, vector brush by mouse, width tool, eraser, expanding, tracing in colours | test, window |
 | Vector Studio: the other tracing modes, new patterns, brushes and arrowheads from objects, drawing patterns and effects from SVG | test or code, not tried in the window |
 | Vector Studio: pen pressure in the vector brush | code only, no tablet |
-| Vector Studio: choosing alike objects, simplifying a path from the menu, adding a gradient colour by double click | not tried yet |
+| Vector Studio: choosing objects with the same fill | window |
+| Vector Studio: choosing alike in other ways, simplifying a path from the menu, adding a gradient colour by double click | not tried yet |
 | Vector Studio: SVG source beside the canvas: choosing both ways, typing, mistakes, undo, replacing everywhere (2,500 objects) | test, window |
 | Vector Studio: making SVG smaller with a comparison | test; the dialog in window, saving not tried |
 | Vector Studio: attributes below the source, formatting, going to elements; copying as SVG, path data, CSS, Base64, React and Slint | test or code, not tried in the window |
