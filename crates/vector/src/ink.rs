@@ -336,7 +336,7 @@ pub fn stroke(p: &BezPath, pen: &Pen, width: f64) -> BezPath {
         }
         return all;
     }
-    let tolerance = (width * 0.01).clamp(1e-4, 0.05);
+    let tolerance = crate::fineness(p.bounding_box(), (width * 0.01).clamp(1e-4, 0.05));
     let mut heads = BezPath::new();
     let tipped = pen.start.is_some() || pen.end.is_some();
     let lines: Vec<Contour> = if tipped {

@@ -42,7 +42,7 @@ pub struct Board {
     pub art: Arc<Art>,
     /// From the drawing to the canvas.
     pub m: Mat3,
-    back: Mat3,
+    pub back: Mat3,
 }
 
 impl Board {
@@ -345,6 +345,17 @@ pub fn name_of(o: &Object) -> String {
         return t.text.lines().next().unwrap_or("").chars().take(40).collect();
     }
     o.label().into()
+}
+
+/// The objects of a file that was read, in pixels of the canvas.
+pub fn on_canvas(d: svg::Drawing) -> Vec<Arc<Object>> {
+    let m = d.xform.0;
+    let m = Affine::new([m[0], m[3], m[1], m[4], m[2], m[5]].map(|v| v / m[8]));
+    let list = d.art.objects.into_iter().map(|mut o| {
+        geometry::transform(Arc::make_mut(&mut o), m, true);
+        o
+    });
+    list.collect()
 }
 
 impl App {
@@ -1490,10 +1501,9 @@ impl App {
         }
     }
 
-    fn copy_objects(&mut self) {
-        let (Some(b), Some(d)) = (self.board_here(), self.d()) else {
-            return;
-        };
+    /// The chosen objects where they are in the drawing, and as SVG in pixels of the canvas.
+    pub fn chosen_svg(&self) -> Option<(Vec<Arc<Object>>, String)> {
+        let (b, d) = (self.board_here()?, self.d()?);
         let (doc, ids) = (d.doc().clone(), b.art.outermost(&d.objects));
         let list: Vec<Arc<Object>> = ids
             .iter()
@@ -1513,12 +1523,19 @@ impl App {
             }
         }
         let (text, _) = svg::write_art(&art, doc.width, doc.height, b.m, &svg::Options::default());
+        Some((list, text))
+    }
+    fn copy_objects(&mut self) {
+        let (Some((list, text)), Some(doc)) = (self.chosen_svg(), self.d().map(|d| d.doc().clone())) else {
+            return;
+        };
+        let n = list.len();
         self.files.objects.clip = Some((list, doc.color.clone(), text.clone(), doc.kit.clone()));
         let put = self
             .clipboard()
             .and_then(|c| c.set_text(text).map_err(|e| e.to_string()));
         match put {
-            Ok(()) => self.say(&format!("Copied {} objects, also as SVG for other programs", ids.len())),
+            Ok(()) => self.say(&format!("Copied {n} objects, also as SVG for other programs")),
             // Copying inside the program still works.
             Err(e) => self.say(&format!("Copied inside this program only: {e}")),
         }
@@ -1539,13 +1556,7 @@ impl App {
                     if !d.notes.is_empty() {
                         self.list_notes("Pasted SVG", &d.notes.iter().map(|n| n.to_string()).collect::<Vec<_>>());
                     }
-                    let m = d.xform.0;
-                    let m = Affine::new([m[0], m[3], m[1], m[4], m[2], m[5]].map(|v| v / m[8]));
-                    let list = d.art.objects.into_iter().map(|mut o| {
-                        geometry::transform(Arc::make_mut(&mut o), m, true);
-                        o
-                    });
-                    (list.collect(), ColorSpace::Srgb, Kit::default())
+                    (on_canvas(d), ColorSpace::Srgb, Kit::default())
                 }
                 Err(e) => return self.fail(&format!("The SVG on the clipboard cannot be read: {e}")),
             },

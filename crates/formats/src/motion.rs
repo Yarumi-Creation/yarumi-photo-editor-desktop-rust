@@ -123,6 +123,21 @@ pub fn write_png(w: u32, h: u32, rgba: &[u8]) -> Result<Vec<u8>> {
     Ok(out.into_inner())
 }
 
+/// With 16 bits.
+pub fn write_png16(r: &yarumi_document::Raster) -> Result<Vec<u8>> {
+    let px: Vec<u8> = r
+        .data
+        .iter()
+        .flat_map(|p| p.map(|v| (v.clamp(0.0, 1.0) * 65535.0 + 0.5) as u16))
+        .flat_map(u16::to_ne_bytes)
+        .collect();
+    let mut out = Cursor::new(Vec::new());
+    png::PngEncoder::new(&mut out)
+        .write_image(&px, r.width, r.height, ExtendedColorType::Rgba16)
+        .map_err(text)?;
+    Ok(out.into_inner())
+}
+
 /// All frames in one picture, row by row, and where each lies as JSON.
 pub fn sheet(m: &mut Movie, cols: u32, gap: u32) -> Result<(u32, u32, Vec<u8>, String)> {
     let cols = cols.clamp(1, m.count.max(1));

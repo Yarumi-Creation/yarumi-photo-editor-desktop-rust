@@ -13,6 +13,9 @@
 - Vector Studio: the SVG source beside the canvas, changing with it both ways; smaller SVG files with a comparison; copying as CSS, React, Slint
   and more; icon templates, guides and small sizes; exporting many objects and artboards at once; drawings stay sharp when zoomed in.
 - Vector Studio: warps and perspective, gradient meshes, blends, repeats, isometric and perspective grids, and charts and diagrams tied to their tables.
+- Vector Studio: pictures inside drawings, shapes as selections and masks, and drawings with 100,000 objects. SVG files with absurd sizes no longer fill the memory.
+- Plugins can change objects, make shapes, and read and write files of their own (interface 2; filters for interface 1 go on working).
+- OpenRaster files with their layers, in and out, and folders of parts for video editing.
 - PDF: exporting drawings as shapes and text with bleed and marks, with a check before printing; opening PDF files and PDF-compatible Illustrator files.
 - Text everywhere: letters set differently within a text, superscript and subscript, OpenType features, paragraph spacing and indents,
   areas with columns, a font browser, and notes about missing fonts and text that does not fit. Letter and paragraph styles in drawings.

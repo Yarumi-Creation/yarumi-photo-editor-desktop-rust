@@ -1,0 +1,14 @@
+{
+  "api": 2,
+  "kind": "objects",
+  "name": "Echo",
+  "version": "1.0",
+  "author": "Yarumi",
+  "description": "Fainter and fainter copies behind the chosen objects.",
+  "wasm": "echo.wasm",
+  "params": [
+    { "label": "Copies", "min": 1, "max": 20, "default": 5 },
+    { "label": "Across", "min": -100, "max": 100, "default": 12 },
+    { "label": "Down", "min": -100, "max": 100, "default": 12 }
+  ]
+}

@@ -14,6 +14,7 @@
 | DDS | yes | no | yes | no | no |
 | SVG | editable objects, see [VECTOR.md](VECTOR.md) | objects and text | yes | sRGB | no |
 | PDF | pages as editable shapes, see [VECTOR.md](VECTOR.md) | shapes and text | yes | sRGB | no |
+| OpenRaster (ORA) | layers, see [EXCHANGE.md](EXCHANGE.md) | 8, 16 bit | yes | sRGB | no |
 | Illustrator (`.ai`) | only the PDF part that most hold | no | yes | | |
 | Camera RAW | see [RAW_SUPPORT.md](RAW_SUPPORT.md) | never | no | | |
 | `.yphoto` | yes | yes | everything | yes | yes |

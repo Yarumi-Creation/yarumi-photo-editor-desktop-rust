@@ -159,7 +159,7 @@ fn idat(png: &[u8]) -> Vec<u8> {
     out
 }
 
-fn crc(data: &[u8]) -> u32 {
+pub(crate) fn crc(data: &[u8]) -> u32 {
     static TABLE: std::sync::OnceLock<[u32; 256]> = std::sync::OnceLock::new();
     let t = TABLE.get_or_init(|| {
         std::array::from_fn(|i| (0..8).fold(i as u32, |c, _| if c & 1 == 1 { c >> 1 ^ 0xEDB8_8320 } else { c >> 1 }))
@@ -222,9 +222,19 @@ pub fn picture(w: u32, h: u32, rgb: &[u8], quality: Option<u8>) -> Result<(&'sta
     Ok((if quality.is_some() { "jpg" } else { "png" }, v))
 }
 
+pub(crate) fn escape(t: &str) -> String {
+    // Signs XML has no place for would make the whole file unreadable.
+    let ok = |c: &char| !c.is_control() || matches!(c, '\t' | '\n');
+    let t: String = t.chars().filter(ok).collect();
+    t.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+}
+
 /// `pages` are finished picture files with their endings.
 pub fn cbz(title: &str, right_to_left: bool, pages: Vec<(&str, Vec<u8>)>) -> Result<Vec<u8>, String> {
-    let safe = title.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
+    let safe = escape(title);
     let info = format!(
         "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<ComicInfo>\n  <Title>{safe}</Title>\n  <PageCount>{}</PageCount>\n  <Manga>{}</Manga>\n</ComicInfo>\n",
         pages.len(),

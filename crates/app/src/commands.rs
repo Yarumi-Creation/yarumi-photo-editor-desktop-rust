@@ -68,6 +68,8 @@ pub const COMMANDS: &[Cmd] = cmds! {
         "export-again" "Export again with the last settings" "Ctrl+Alt+E" Doc
         "export-svg" "Export as SVG…" "" Doc
         "export-pdf" "Export as PDF…" "" Doc
+        "export-ora" "Export as OpenRaster…" "" Doc
+        "export-parts" "Export parts for video…" "" Doc
         "assets-export" "Export assets…" "" Doc
         "assets-again" "Export assets again" "" Doc
         "svg-tidy" "Export small SVG…" "" Doc
@@ -166,6 +168,7 @@ pub const COMMANDS: &[Cmd] = cmds! {
     "Object" {
         "vec-layer" "New drawing" "" Doc
         "vec-adopt" "Turn layers into objects" "" Layer
+        "vec-picture" "Put a picture into the drawing…" "" Doc
         "" "" "" Nothing
         "vec-duplicate" "Duplicate objects" "" Objects
         "vec-delete" "Delete objects" "" Objects
@@ -194,6 +197,7 @@ pub const COMMANDS: &[Cmd] = cmds! {
         "vec-path" "Convert to paths" "Ctrl+Shift+O" Objects
         "vec-clip" "Clip with the top object" "" Objects
         "vec-unclip" "Release the clipping" "" Objects
+        "vec-selection" "Select the area of the objects" "" Objects
         "vec-source" "SVG source" "Ctrl+Shift+U" Doc
         "" "" "" Nothing
         "copy-as-svg" "Copy as SVG source" "" Drawing
@@ -517,12 +521,15 @@ fn dynamic(a: &App) -> Vec<(String, String, &'static str)> {
             .enumerate()
             .map(|(i, k)| (format!("filter:{i}"), k.label().into(), "Filter")),
     );
-    v.extend(
-        a.plugins
-            .iter()
-            .enumerate()
-            .map(|(i, x)| (format!("plugin:{i}"), format!("{}…", x.name), "Filter")),
-    );
+    v.extend(a.plugins.iter().enumerate().map(|(i, x)| {
+        use yarumi_extend::plugin::Does::*;
+        let menu = match x.kind {
+            Filter => "Filter",
+            Objects | Shapes => "Object",
+            Import | Export => "File",
+        };
+        (format!("plugin:{i}"), format!("{}…", x.name), menu)
+    }));
     v.extend(
         EffectKind::STYLES
             .iter()
@@ -684,7 +691,14 @@ impl App {
             } else if prefix("filter:") || prefix("style:") {
                 Layer
             } else if prefix("plugin:") {
-                Pixels
+                use yarumi_extend::plugin::Does::*;
+                let x = id[7..].parse().ok().and_then(|i: usize| self.plugins.get(i));
+                match x.map_or(Filter, |x| x.kind) {
+                    Filter => Pixels,
+                    Objects => Need::Objects,
+                    Shapes | Export => Doc,
+                    Import => Nothing,
+                }
             } else {
                 Nothing
             }
@@ -886,7 +900,7 @@ impl App {
         if self.takes(id) {
             return self.edit_objects(id);
         }
-        if self.code_command(id) || self.deliver_command(id) || self.shape_command(id) {
+        if self.code_command(id) || self.deliver_command(id) || self.shape_command(id) || self.exchange_command(id) {
             return;
         }
         if id.starts_with("vec-") || id.starts_with("node-") {

@@ -69,7 +69,13 @@ pub fn outline(p: &BezPath, s: &Stroke) -> BezPath {
     if s.dash.iter().any(|d| *d > 0.0) && s.dash.iter().all(|d| *d >= 0.0) {
         style = style.with_dashes(0.0, s.dash.iter().map(|d| *d as f64));
     }
-    kurbo::stroke(p, &style, &Default::default(), 0.05)
+    kurbo::stroke(p, &style, &Default::default(), fineness(p.bounding_box(), 0.05))
+}
+
+/// How far lines may be off: `want`, but never less than a ten-millionth of the shape. Files can ask for sizes at which
+/// anything finer would fill all memory, and in no view is that as much as a pixel.
+pub(crate) fn fineness(all: kurbo::Rect, want: f64) -> f64 {
+    want.max(all.width().hypot(all.height()) * 1e-7)
 }
 
 /// Straight-line outlines of a path after `m`, fine enough for antialiasing.
@@ -84,7 +90,7 @@ pub fn flatten(p: &BezPath, m: &Mat3) -> Vec<Vec<[f32; 2]>> {
         .max((dy.0 - o.0).hypot(dy.1 - o.1))
         .clamp(1e-3, 1e4);
     let mut out: Vec<Vec<[f32; 2]>> = Vec::new();
-    kurbo::flatten(p, 0.08 / scale, |e| match e {
+    kurbo::flatten(p, fineness(b, 0.08 / scale), |e| match e {
         PathEl::MoveTo(q) => {
             let q = at(q.x, q.y);
             out.push(vec![[q.0 as f32, q.1 as f32]]);

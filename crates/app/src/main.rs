@@ -13,6 +13,7 @@ mod convert;
 mod deliver;
 mod develop;
 mod dialogs;
+mod exchange;
 mod extensions;
 mod files;
 mod fills;

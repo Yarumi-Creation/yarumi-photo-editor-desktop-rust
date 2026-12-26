@@ -65,6 +65,14 @@ const OK: Rendering = Rendering::RelativeColorimetric;
 /// Files that open as vector drawings. EPS is only named to say why it cannot be opened.
 const DRAWINGS: [&str; 5] = ["svg", "svgz", "pdf", "ai", "eps"];
 
+/// A document from SVG, and what is different in it.
+pub fn svg_doc(data: &[u8], name: &str) -> Result<(Document, Vec<String>), String> {
+    let d = yarumi_vector::svg::read(data)?;
+    let mut doc = Document::new(d.width, d.height, Depth::U8);
+    doc.push(yarumi_vector::svg::layer(name, d.art, d.xform));
+    Ok((doc, d.notes.iter().map(|n| n.to_string()).collect()))
+}
+
 fn ext(p: &Path) -> String {
     p.extension().unwrap_or_default().to_string_lossy().to_lowercase()
 }
@@ -88,14 +96,22 @@ pub fn read(path: &Path, photo: bool, cache: &develop::Cache, space: yarumi_deve
         }
         "svg" | "svgz" => {
             let data = std::fs::read(path).map_err(|e| fail(e.to_string()))?;
-            let d = yarumi_vector::svg::read(&data).map_err(fail)?;
-            let mut doc = Document::new(d.width, d.height, Depth::U8);
-            doc.push(yarumi_vector::svg::layer(&stem(path), d.art, d.xform));
+            let (doc, notes) = svg_doc(&data, &stem(path)).map_err(fail)?;
             Ok(Opened::Doc {
                 doc,
                 name: stem(path),
                 project: false,
-                notes: d.notes.iter().map(|n| n.to_string()).collect(),
+                notes,
+            })
+        }
+        "ora" => {
+            let data = std::fs::read(path).map_err(|e| fail(e.to_string()))?;
+            let (doc, notes) = crate::exchange::from_ora(&data).map_err(fail)?;
+            Ok(Opened::Doc {
+                doc,
+                name: stem(path),
+                project: false,
+                notes,
             })
         }
         "pdf" | "ai" | "eps" => {
@@ -367,6 +383,7 @@ impl App {
         let mut all: Vec<&str> = pics.iter().map(String::as_str).collect();
         all.push(EXTENSION);
         all.extend(DRAWINGS);
+        all.push("ora");
         self.pick_files(
             "Open",
             &[
@@ -709,6 +726,7 @@ impl App {
         let pics = picture_extensions();
         let mut all: Vec<&str> = pics.iter().map(String::as_str).collect();
         all.extend(DRAWINGS);
+        all.push("ora");
         self.pick_files("Place as layer", &[("Pictures", &all)], true, |a, files| {
             let Some((to, canvas)) = a.d().map(|d| (d.doc().color.clone(), d.doc().canvas())) else {
                 return;

@@ -8,6 +8,7 @@ use krilla::metadata::Metadata;
 use krilla::page::PageSettings;
 use krilla::{Document, SerializeSettings};
 use krilla_svg::{SurfaceExt, SvgSettings};
+use read_fonts::{FontRef, TableProvider, tables::os2::Os2};
 use std::fmt::Write;
 use std::sync::{Arc, LazyLock, Mutex};
 use usvg_pdf::fontdb::{self, Database, Family, Query, Style, Weight};
@@ -118,9 +119,7 @@ fn closed_fonts(t: &Tree) -> Vec<String> {
     let db = t.fontdb();
     let closed = |id: &fontdb::ID| {
         let may = db.with_face_data(*id, |data, i| {
-            let f = ttf_parser::Face::parse(data, i).ok()?;
-            let os2 = f.tables().os2?;
-            Some(os2.permissions() != Some(ttf_parser::Permissions::Restricted) && os2.is_subsetting_allowed())
+            Some(may_embed(&FontRef::from_index(data, i).ok()?.os2().ok()?))
         });
         // Fonts that say nothing allow it.
         may.flatten() == Some(false)
@@ -338,6 +337,12 @@ fn resolve(q: &FontQuery) -> Option<(hayro_svg::hayro_interpret::font::FontData,
     })
 }
 
+/// Whether the maker of a font allows a part of it in files. Only "restricted" by itself forbids it, and "no parts",
+/// which older tables do not know.
+fn may_embed(t: &Os2) -> bool {
+    t.fs_type() & 0xf != 2 && (t.version() < 2 || t.fs_type() & 0x100 == 0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -391,5 +396,19 @@ mod tests {
         why(b"%PDF-1.7\nnothing at all");
         let big = Sheet { dpi: 1.0, ..sheet("") };
         assert!(write(&[big], &Print::default()).unwrap_err().contains("200"));
+    }
+
+    #[test]
+    fn closed_fonts_are_seen() {
+        use read_fonts::{FontData, FontRead};
+        // The table's first five fields: version, width, weight, class, and what is allowed.
+        let is = |version: u8, kind: u16| {
+            let mut t = vec![0; 100];
+            t[1] = version;
+            t[8..10].copy_from_slice(&kind.to_be_bytes());
+            may_embed(&Os2::read(FontData::new(&t)).unwrap())
+        };
+        assert!(is(4, 0) && is(4, 8) && is(2, 6) && is(1, 0x100));
+        assert!(!is(4, 2) && !is(4, 0x108));
     }
 }

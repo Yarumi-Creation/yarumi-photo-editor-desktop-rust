@@ -34,3 +34,19 @@ afterwards. Repeat with `cargo test --release -p yarumi-document speed -- --igno
 | PDF of four empty-panel pages of 3154 × 4417 | 3.5 s |
 
 Repeat the first three with `cargo test --release -p yarumi-photo speed_of -- --ignored --nocapture`.
+
+## Drawings
+
+Generated drawings of small stars, ellipses, rectangles and lines on 3840 × 2160 pixels, drawn by the processor. Milliseconds, median of five.
+
+| Work | 1,000 objects | 10,000 | 100,000 |
+| --- | --- | --- | --- |
+| Everything | 40 | 59 | 232 |
+| One object moved | 2 | 3 | 23 |
+| An eighth of it, 8 times as large | 25 | 62 | 237 |
+| What lies under the pointer | 0.2 | 2 | 17 |
+| Writing SVG | 5 | 51 | 517 |
+| Reading SVG | 5 | 50 | 538 |
+
+Large effects such as blurs, and lists and panels with very many objects, were not measured. Repeat with
+`cargo test --release -p yarumi-vector --test large -- --ignored --nocapture`.

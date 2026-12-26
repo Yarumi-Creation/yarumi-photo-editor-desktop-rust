@@ -3,7 +3,7 @@
 use super::read::BLENDS;
 use crate::{TextSpec, geometry, text};
 use kurbo::{Affine, BezPath, PathEl, Point};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fmt::Write;
 use std::sync::Arc;
 use yarumi_document::art::{
@@ -54,6 +54,8 @@ struct Writer<'a> {
     out: String,
     defs: String,
     ids: HashSet<String>,
+    /// The last number given to each name.
+    last: HashMap<String, u32>,
     level: usize,
     notes: Vec<String>,
     /// From where objects are being written to the canvas, for lengths in pixels.
@@ -70,6 +72,7 @@ pub fn write(d: &Document, o: &Options) -> (String, Vec<String>) {
         out: String::new(),
         defs: String::new(),
         ids: HashSet::new(),
+        last: HashMap::new(),
         level: 1,
         notes: Vec::new(),
         around: Affine::IDENTITY,
@@ -217,10 +220,11 @@ impl Writer<'_> {
             base.insert(0, '_');
         }
         let mut id = base.clone();
-        let mut i = 2;
+        // Counting from the start each time would take minutes for many equal names.
+        let i = self.last.entry(base.clone()).or_insert(1);
         while !self.ids.insert(id.clone()) {
+            *i += 1;
             id = format!("{base}-{i}");
-            i += 1;
         }
         id
     }

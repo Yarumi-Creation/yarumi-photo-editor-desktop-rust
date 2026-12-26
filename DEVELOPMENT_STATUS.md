@@ -62,6 +62,10 @@ Nobody has used the program for daily work yet.
 | PDF out: shapes, text with its font, marks, check before printing | test, window; read back by this program only, **no print shop and no other reader was tried** |
 | PDF in: one file of another program and its own | test, window |
 | PDF: artboards with bleed as pages, several pages in, Illustrator files | pages by test; **no real Illustrator file was tried** |
+| Vector Studio: a picture as an object, the area of objects as a selection and mask | test, window |
+| Vector Studio: drawings with up to 100,000 objects, odd and huge coordinates | test and [measured](docs/PERFORMANCE.md); the window with so many was not tried |
+| OpenRaster in and out | test, window; not tried with Krita or GIMP |
+| Parts for video | test, window; not tried in a video editor |
 | SVG in, with a list of what was left out or changed; SVG out | test (pictures compared with resvg, written and read again), window |
 | Colour, histogram, navigator, info, channels, colour samples, guides, grid, rulers, soft proof | window or code |
 | Export with sizes, profiles, presets and warnings | test, window |
@@ -70,7 +74,8 @@ Nobody has used the program for daily work yet.
 | Library: import, ratings, flags, labels, keywords, search, albums, duplicates, similar photos, sidecars, missing files, backup | test, partly window |
 | Converter: many files, presets, names, retry | window |
 | HDR, panorama, focus stack, average | test; HDR and panorama in window |
-| Plugins in a sandbox | test, window (the example plugin) |
+| Plugins in a sandbox: filters and objects | test, window |
+| Plugins that make shapes, import and export | test (the interface), not tried in the window |
 | AI models as ONNX files | test with a tiny network; no real model was tried |
 | Dropping files and folders on the window (not on Wayland) | code |
 | Command search, own shortcuts, themes, text size, settings | window |
@@ -84,7 +89,7 @@ Nobody has used the program for daily work yet.
 - Animations have no sound. Lettering in bubbles runs horizontally only.
 - The monitor's profile is not read from the system; choose it in Settings → Colour. HDR screens show normal range.
 - Developing, filters and merging use the processor only.
-- Vector Studio is still growing. Drawings are computed by the processor and kept as pixels until they change.
+- Drawings are computed by the processor and kept as pixels until they change.
 - PDF has RGB colours only: no CMYK, spot colours, overprint or PDF/X. Text of opened PDF files comes as shapes. No EPS.
 - No PSD, HEIF, AVIF or JPEG XL; see [FORMAT_SUPPORT.md](docs/FORMAT_SUPPORT.md).
 - No lens profiles; corrections are by hand.

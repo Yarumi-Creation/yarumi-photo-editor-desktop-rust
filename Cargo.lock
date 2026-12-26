@@ -8205,6 +8205,7 @@ dependencies = [
 name = "yarumi-formats"
 version = "0.1.0"
 dependencies = [
+ "flate2",
  "hayro-svg",
  "image",
  "kamadak-exif",
@@ -8212,10 +8213,11 @@ dependencies = [
  "krilla-svg",
  "lcms2",
  "rayon",
+ "read-fonts 0.47.0",
+ "roxmltree",
  "serde",
  "tempfile",
  "thiserror 2.0.24",
- "ttf-parser",
  "usvg 0.47.0",
  "yarumi-document",
 ]

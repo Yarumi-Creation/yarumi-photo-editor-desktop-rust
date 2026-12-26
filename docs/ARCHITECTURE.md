@@ -39,6 +39,9 @@ objects whose text did not change, `svg::words` colours and checks the text, `sv
 The tree is checked and repaired when a file is opened. The application side is in `art`, `looks` (effects, brushes, tracing), `shaping` (warps, meshes, charts), `print` (PDF), `nodes`, `sheets` (artboards, aligning,
 snapping), `assets` and `letters`.
 
+`formats::ora` reads and writes OpenRaster, and `app::exchange` turns documents into it and into folders of parts ([EXCHANGE.md](EXCHANGE.md)).
+Object plugins get the chosen objects as SVG text and give SVG text back, so they never see the program's own structures.
+Cutting curves into lines, for drawing and for strokes, is limited by `vector::fineness`, which keeps files with absurd sizes from filling the memory.
 PDF goes through SVG both ways in `formats::vector_pdf`: krilla writes pages from it and hayro turns pages into it, so there is one reader and one
 writer of drawings. Fonts are those of the system; none come with the program.
 

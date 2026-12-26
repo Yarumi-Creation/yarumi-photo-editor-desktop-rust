@@ -154,6 +154,13 @@ Zoomed in, drawings are drawn again at the size they are looked at. Documents wi
 
 With two objects chosen the panel shows the contrast of their colours after WCAG 2.
 
+## Pictures and photographs
+
+**Object → Put a picture into the drawing** embeds a picture as an object in sRGB with 8 bits. Put a shape above it, choose both, and **Clip with the top object** shows the picture inside the
+shape. To keep a photograph's full depth and its development, leave it as a layer above the drawing and use **Clip to the layer below** instead.
+
+**Object → Select the area of the objects** makes a selection from shapes; **Layer → Add mask** then makes a layer mask of it. The mask is pixels and does not follow later changes of the shape.
+
 ## PDF and printing
 
 **File → Export as PDF** writes the canvas or artboards, one page each, as shapes and text. Pages carry their trim and bleed size, and can have

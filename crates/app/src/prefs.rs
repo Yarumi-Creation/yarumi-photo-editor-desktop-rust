@@ -156,7 +156,7 @@ impl App {
             }
             "Plugins" => {
                 let mut v = vec![p::note(
-                    "Plugins are filters written as WebAssembly. They see only the pixels they are given: no files, no network. They appear in the Filter menu.",
+                    "Plugins are written as WebAssembly. They see only the pixels, objects or file they are given: no other files, no network. Filters appear in the Filter menu, those for drawings under Object, and those for other file formats under File.",
                 )];
                 for x in &self.plugins {
                     v.push(p::title(&format!("{} {}", x.name, x.version)));

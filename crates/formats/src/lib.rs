@@ -3,6 +3,7 @@
 pub mod color;
 pub mod exif_info;
 pub mod motion;
+pub mod ora;
 pub mod pages;
 pub mod vector_pdf;
 
