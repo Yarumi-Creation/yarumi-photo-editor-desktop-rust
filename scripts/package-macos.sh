@@ -68,6 +68,8 @@ ditto -c -k --keepParent "Yarumi Photo.app" "$name.zip"
 stage="$(mktemp -d)"
 cp -R "Yarumi Photo.app" "$stage/"
 ln -s /Applications "$stage/Applications"
-hdiutil create -volname "Yarumi Photo" -srcfolder "$stage" -ov -format UDZO "$name.dmg" >/dev/null
+# Left to itself, hdiutil makes the image too small for the Intel app ("No space left on device").
+size="$(($(du -skA "$stage" | cut -f1) / 1024 + 100))m"
+hdiutil create -volname "Yarumi Photo" -srcfolder "$stage" -size "$size" -ov -format UDZO "$name.dmg" >/dev/null
 rm -rf "Yarumi Photo.app"
 ls -l "$name".*
