@@ -1,6 +1,6 @@
 # Changes
 
-## Not released
+## 0.2.0
 
 - Yarumi Photo is now under the MIT licence.
 - Vector Studio: a workspace for editable shapes, paths and text, and SVG files that open as real objects.

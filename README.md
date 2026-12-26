@@ -3,7 +3,7 @@
 A photo editor for the desktop: layers and painting, RAW development, a photo library and a batch converter. Written in Rust with a
 [Slint](https://slint.dev) interface, for Windows, Linux and macOS. It works offline, has no account and sends nothing anywhere.
 
-> **Pre-release (0.1).** Developed and tried on Windows 11. Linux and macOS are built and tested by CI only.
+> **Pre-release (0.2).** Developed and tried on Windows 11. Linux and macOS are built and tested by CI only.
 > [DEVELOPMENT_STATUS.md](DEVELOPMENT_STATUS.md) says exactly what works, what is missing and how it was checked.
 
 ## Install

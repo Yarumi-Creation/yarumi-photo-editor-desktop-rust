@@ -1,7 +1,7 @@
 # Arch Linux package of the prebuilt Linux bundle from the GitHub release (AUR-style "-bin" package).
 # Build: makepkg -si   (the release workflow fills in the checksum)
 pkgname=yarumi-photo-bin
-pkgver=0.1.0
+pkgver=0.2.0
 pkgrel=1
 pkgdesc="Native photo editor and photo library"
 arch=('x86_64')
