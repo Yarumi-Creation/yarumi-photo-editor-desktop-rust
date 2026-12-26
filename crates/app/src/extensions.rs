@@ -28,11 +28,8 @@ impl Watch for On<'_> {
 /// Put objects where the topmost of `ids` was, and take those away. `m` leads to the drawing's own units.
 fn replace(art: &mut Art, ids: &[ObjectId], list: Vec<Arc<Object>>, m: Affine) -> Vec<ObjectId> {
     let old = art.outermost(ids);
-    let at = art
-        .objects
-        .iter()
-        .rposition(|o| old.iter().any(|i| art.trail(*i).first().is_some_and(|t| t.id == o.id)))
-        .map(|i| art.objects[i].id);
+    // They are in drawing order, so the last one is the topmost.
+    let at = old.last().and_then(|i| art.trail(*i).first().map(|o| o.id));
     let new: Vec<ObjectId> = list
         .into_iter()
         .map(|o| {

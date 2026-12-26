@@ -201,6 +201,7 @@ impl App {
                 t.add(frame(b, -b.safe), Of::Board);
             }
         }
+        let skip: std::collections::HashSet<ObjectId> = skip.iter().copied().collect();
         // Points beyond this would snap everywhere and slow the drag down.
         let mut points = 2000usize;
         for (_, l) in doc.walk().into_iter().filter(|(_, l)| l.visible) {

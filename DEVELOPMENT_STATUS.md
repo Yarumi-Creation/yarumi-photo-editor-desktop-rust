@@ -63,7 +63,7 @@ Nobody has used the program for daily work yet.
 | PDF in: one file of another program and its own | test, window |
 | PDF: artboards with bleed as pages, several pages in, Illustrator files | pages by test; **no real Illustrator file was tried** |
 | Vector Studio: a picture as an object, the area of objects as a selection and mask | test, window |
-| Vector Studio: drawings with up to 100,000 objects, odd and huge coordinates | test and [measured](docs/PERFORMANCE.md); the window with so many was not tried |
+| Vector Studio: drawings with up to 100,000 objects, odd and huge coordinates | test and [measured](docs/PERFORMANCE.md); window with 20,000 |
 | OpenRaster in and out | test, window; not tried with Krita or GIMP |
 | Parts for video | test, window; not tried in a video editor |
 | SVG in, with a list of what was left out or changed; SVG out | test (pictures compared with resvg, written and read again), window |

@@ -48,5 +48,6 @@ Generated drawings of small stars, ellipses, rectangles and lines on 3840 × 216
 | Writing SVG | 5 | 51 | 517 |
 | Reading SVG | 5 | 50 | 538 |
 
-Large effects such as blurs, and lists and panels with very many objects, were not measured. Repeat with
+In the window, with an SVG of 20,000 objects on 1920 × 1080: choosing all of them and moving all of them take about 0.1 s each, one object less. Large effects such as
+blurs were not measured. Repeat with
 `cargo test --release -p yarumi-vector --test large -- --ignored --nocapture`.

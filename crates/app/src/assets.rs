@@ -602,8 +602,7 @@ impl App {
         let mut paints: Vec<(String, Paint)> = Vec::new();
         if let Some(b) = self.board_here() {
             let ids = self.chosen();
-            let inside = |o: &Object| b.art.trail(o.id).iter().any(|t| ids.contains(&t.id));
-            for (_, o) in b.art.walk().into_iter().filter(|(_, o)| inside(o)) {
+            for o in b.art.within(&ids) {
                 for l in o.looks.iter().filter(|l| l.swatch.is_none()) {
                     if !paints.iter().any(|x| x.1 == l.paint) {
                         let name = match &l.paint {
@@ -638,12 +637,8 @@ impl App {
                 last = Some(id);
                 known.push((id, paint));
             }
-            let inside: Vec<ObjectId> = a
-                .walk()
-                .iter()
-                .map(|(_, o)| o.id)
-                .filter(|i| link && a.trail(*i).iter().any(|t| ids.contains(&t.id)))
-                .collect();
+            let inside = if link { a.within(ids) } else { Vec::new() };
+            let inside: Vec<ObjectId> = inside.iter().map(|o| o.id).collect();
             for i in inside {
                 let Some(o) = a.get_mut(i) else { continue };
                 for l in o.looks.iter_mut().filter(|l| l.swatch.is_none()) {

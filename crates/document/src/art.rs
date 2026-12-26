@@ -9,6 +9,7 @@ use crate::{BlendMode, Rgba};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 
 pub type ObjectId = u64;
 /// `[a b c d e f]` as in SVG: `x' = a x + c y + e`, `y' = b x + d y + f`.
@@ -55,6 +56,22 @@ pub struct Art {
     /// How the SVG file this came from described its page, so it can be written the same way.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub page: Option<Page>,
+    #[serde(skip)]
+    pub last: Last,
+}
+
+/// Where the last object was found on the upper levels. Only a hint for the next search, whatever changed since.
+#[derive(Debug, Default)]
+pub struct Last([AtomicUsize; 4]);
+impl Clone for Last {
+    fn clone(&self) -> Self {
+        Self::default()
+    }
+}
+impl PartialEq for Last {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -1034,18 +1051,41 @@ impl Art {
     }
     /// Where an object is: the groups around it, outermost first, and itself.
     pub fn trail(&self, id: ObjectId) -> Vec<&Arc<Object>> {
-        fn go<'a>(list: &'a [Arc<Object>], id: ObjectId, out: &mut Vec<&'a Arc<Object>>) -> bool {
-            list.iter().any(|o| {
-                out.push(o);
-                let found = o.id == id || go(o.children(), id, out);
+        let mut list = &self.objects[..];
+        self.way(id)
+            .into_iter()
+            .map(|i| {
+                let o = &list[i];
+                list = o.children();
+                o
+            })
+            .collect()
+    }
+    /// The place in each list on the way to an object; empty if there is none.
+    fn way(&self, id: ObjectId) -> Vec<usize> {
+        fn go(list: &[Arc<Object>], id: ObjectId, last: &[AtomicUsize], out: &mut Vec<usize>) -> bool {
+            let (from, deeper) = match last.split_first() {
+                Some((a, more)) => (a.load(Relaxed).min(list.len()), more),
+                None => (0, last),
+            };
+            // Outwards from where the last one was, so that going through many objects in order takes no time.
+            let mut order = (0..=list.len()).flat_map(|d| [Some(from + d), from.checked_sub(d + 1)]);
+            order.any(|i| {
+                let Some((i, o)) = i.and_then(|i| Some((i, list.get(i)?))) else {
+                    return false;
+                };
+                out.push(i);
+                let found = o.id == id || go(o.children(), id, deeper, out);
                 if !found {
                     out.pop();
+                } else if let Some(a) = last.first() {
+                    a.store(i, Relaxed);
                 }
                 found
             })
         }
         let mut out = Vec::new();
-        go(&self.objects, id, &mut out);
+        go(&self.objects, id, &self.last.0, &mut out);
         out
     }
     pub fn get(&self, id: ObjectId) -> Option<&Arc<Object>> {
@@ -1053,18 +1093,16 @@ impl Art {
     }
     /// The list an object is in, and its place there. Copies only the groups on the way.
     pub fn siblings_mut(&mut self, id: ObjectId) -> Option<(&mut Vec<Arc<Object>>, usize)> {
-        let trail: Vec<ObjectId> = self.trail(id).iter().map(|o| o.id).collect();
-        let (_, groups) = trail.split_last()?;
+        let way = self.way(id);
+        let (i, groups) = way.split_last()?;
         let mut list = &mut self.objects;
         for g in groups {
-            let i = list.iter().position(|o| o.id == *g)?;
-            let Kind::Group(c) = &mut Arc::make_mut(&mut list[i]).kind else {
+            let Kind::Group(c) = &mut Arc::make_mut(&mut list[*g]).kind else {
                 return None;
             };
             list = c;
         }
-        let i = list.iter().position(|o| o.id == id)?;
-        Some((list, i))
+        Some((list, *i))
     }
     pub fn get_mut(&mut self, id: ObjectId) -> Option<&mut Object> {
         let (list, i) = self.siblings_mut(id)?;
@@ -1088,7 +1126,7 @@ impl Art {
     }
     /// Objects from a list, in drawing order, without those inside another of the list.
     pub fn outermost(&self, ids: &[ObjectId]) -> Vec<ObjectId> {
-        fn go(list: &[Arc<Object>], ids: &[ObjectId], out: &mut Vec<ObjectId>) {
+        fn go(list: &[Arc<Object>], ids: &HashSet<ObjectId>, out: &mut Vec<ObjectId>) {
             for o in list {
                 if ids.contains(&o.id) {
                     out.push(o.id);
@@ -1098,8 +1136,23 @@ impl Art {
             }
         }
         let mut out = Vec::new();
-        go(&self.objects, ids, &mut out);
+        go(&self.objects, &ids.iter().copied().collect(), &mut out);
         out
+    }
+    /// Objects from a list and everything inside them, top first.
+    pub fn within(&self, ids: &[ObjectId]) -> Vec<&Arc<Object>> {
+        let ids: HashSet<ObjectId> = ids.iter().copied().collect();
+        let mut inside = None;
+        let mut v = self.walk();
+        v.retain(|(level, o)| {
+            // What is deeper than a chosen one belongs to it, up to the next of the same level.
+            if inside.is_some_and(|l| *level > l) {
+                return true;
+            }
+            inside = ids.contains(&o.id).then_some(*level);
+            inside.is_some()
+        });
+        v.into_iter().map(|(_, o)| o).collect()
     }
     /// Put objects into a new group where the topmost of them was. They must be in the same group, or lie freely.
     pub fn group(&mut self, ids: &[ObjectId]) -> Option<ObjectId> {
@@ -1114,7 +1167,8 @@ impl Art {
         let id = self.next_id;
         let (list, _) = self.siblings_mut(top)?;
         let at = list.iter().position(|o| o.id == top)? + 1 - ids.len();
-        let (inside, rest): (Vec<_>, Vec<_>) = std::mem::take(list).into_iter().partition(|o| ids.contains(&o.id));
+        let of: HashSet<ObjectId> = ids.iter().copied().collect();
+        let (inside, rest): (Vec<_>, Vec<_>) = std::mem::take(list).into_iter().partition(|o| of.contains(&o.id));
         *list = rest;
         let mut g = Object::new(Kind::Group(inside));
         g.id = id;
@@ -1196,6 +1250,29 @@ mod tests {
         v.join(" ")
     }
 
+    #[test]
+    fn everything_is_found_from_everywhere() {
+        let mut a = Art::default();
+        let ids: Vec<_> = (0..12).map(|i| a.add(dot(&format!("{i}")), None)).collect();
+        let g = a.group(&ids[3..9]).unwrap();
+        let h = a.group(&[ids[1], ids[2]]).unwrap();
+        let all: Vec<_> = a.walk().iter().map(|(_, o)| o.id).collect();
+        for from in &all {
+            for to in &all {
+                a.get(*from);
+                assert_eq!(a.trail(*to).last().unwrap().id, *to);
+                a.get(*from);
+                assert!(a.get(999).is_none());
+            }
+        }
+        assert_eq!(a.trail(ids[4]).iter().map(|o| o.id).collect::<Vec<_>>(), [g, ids[4]]);
+        // The place that was remembered may be gone.
+        a.get(ids[11]);
+        a.objects.truncate(2);
+        assert!(a.get(ids[11]).is_none() && a.get(ids[2]).is_some());
+        let v: Vec<_> = a.within(&[h, ids[0], ids[1]]).iter().map(|o| o.id).collect();
+        assert_eq!(v, [h, ids[2], ids[1], ids[0]]);
+    }
     #[test]
     fn groups_keep_order_and_share_what_did_not_change() {
         let mut a = Art::default();

@@ -771,11 +771,9 @@ impl App {
                 .then_after(&yarumi_vector::scene::mat(&geometry::placed(&board.art, g).as_coeffs()))
         });
         let mut ids = if add { self.chosen() } else { Vec::new() };
-        for o in list.iter().filter(|o| in_area(o, &m, &r)) {
-            if !ids.contains(&o.id) {
-                ids.push(o.id);
-            }
-        }
+        let had: std::collections::HashSet<ObjectId> = ids.iter().copied().collect();
+        let new = list.iter().filter(|o| !had.contains(&o.id) && in_area(o, &m, &r));
+        ids.extend(new.map(|o| o.id));
         self.choose_objects(ids);
     }
 
@@ -1678,12 +1676,7 @@ impl App {
             }),
             "vec-path" => self.change_objects("Convert to paths", |a, ids| {
                 let mut n = 0;
-                let all: Vec<ObjectId> = a
-                    .walk()
-                    .iter()
-                    .filter(|(_, o)| a.trail(o.id).iter().any(|o| ids.contains(&o.id)))
-                    .map(|(_, o)| o.id)
-                    .collect();
+                let all: Vec<ObjectId> = a.within(ids).iter().map(|o| o.id).collect();
                 for i in all {
                     if let Some(o) = a.get_mut(i) {
                         n += geometry::to_path(o) as usize;
