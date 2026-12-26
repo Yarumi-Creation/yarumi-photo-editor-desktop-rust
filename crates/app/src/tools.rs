@@ -46,6 +46,7 @@ macro_rules! t {
 pub const TOOLS: &[Tool] = &[
     t!("move" "Move" "V" "M 8 1.5 L 8 14.5 M 1.5 8 L 14.5 8 M 6 3.5 L 8 1.5 L 10 3.5 M 6 12.5 L 8 14.5 L 10 12.5 M 3.5 6 L 1.5 8 L 3.5 10 M 12.5 6 L 14.5 8 L 12.5 10" "Drag to move the selected layers. Arrow keys move by one pixel, with Shift by ten."),
     t!("arrow" "Select objects" "V" "M 4 2 L 4 13 L 7 10.2 L 9 14.5 L 10.8 13.7 L 8.9 9.5 L 12.8 9.2 Z" "Click an object, Shift adds, Ctrl reaches into groups, Alt+drag copies. Drag handles to scale, near a corner to turn."),
+    t!("artboard" "Artboard" "Shift+O" "M 4 4 L 12 4 L 12 12 L 4 12 Z M 4 1 L 4 2.5 M 1 4 L 2.5 4 M 12 1 L 12 2.5 M 15 4 L 13.5 4 M 4 15 L 4 13.5 M 1 12 L 2.5 12 M 12 15 L 12 13.5 M 15 12 L 13.5 12" "Draw an artboard, or click one to move and size it; its settings are in the panel on the right."),
     t!("node" "Edit points" "A" "M 3 2 L 3 11 L 5.5 8.8 L 9.5 8.6 Z M 10 11 L 13 11 L 13 14 L 10 14 Z M 11.5 11 Q 11.5 7 14.5 5" "Click a path, then drag points, handles or lines. Double-click a line to add a point, a point to round or sharpen it. Alt moves one handle or one corner alone."),
     t!("transform" "Transform" "" "M 3 3 L 13 3 L 13 13 L 3 13 Z M 1.5 1.5 L 4.5 1.5 L 4.5 4.5 L 1.5 4.5 Z M 11.5 11.5 L 14.5 11.5 L 14.5 14.5 L 11.5 14.5 Z" "Drag corners to scale, outside to rotate, Ctrl+corner to distort. Enter applies, Esc cancels."),
     t!("crop" "Crop" "C" "M 4 1 L 4 12 L 15 12 M 1 4 L 12 4 L 12 15" "Drag the frame, then press Enter. Esc cancels."),
@@ -82,7 +83,7 @@ pub const TOOLS: &[Tool] = &[
     t!("dodge" "Dodge" "O" "M 9.5 8 Q 9.5 11 6 11 Q 2.5 11 2.5 7.5 Q 2.5 4 6 4 Q 9.5 4 9.5 8 M 9 10 L 14 14" "Lightens."),
     t!("burn" "Burn" "O" "M 3 9 Q 3 5 7 5 L 12 5 Q 14 5 13 7 L 10 7 Q 11 12 7 13 Q 3 13 3 9" "Darkens."),
     t!("sponge" "Sponge" "O" "M 3 5 Q 8 2 13 5 L 13 11 Q 8 14 3 11 Z M 6 6 L 6 7 M 9 8 L 9 9 M 11 6 L 11 7 M 6 10 L 6 11" "Raises or lowers saturation."),
-    t!("text" "Text" "T" "M 3 3 L 13 3 M 8 3 L 8 13 M 6 13 L 10 13 M 3 3 L 3 5 M 13 3 L 13 5" "Click to place text; type in the Properties panel."),
+    t!("text" "Text" "T" "M 3 3 L 13 3 M 8 3 L 8 13 M 6 13 L 10 13 M 3 3 L 3 5 M 13 3 L 13 5" "Click to place text and type in the panel on the right. In the Vector Studio, drag an area that it flows in."),
     t!("rect" "Rectangle" "U" "M 2 4 L 14 4 L 14 12 L 2 12 Z" "Drag; Shift keeps it square."),
     t!("ellipse" "Ellipse" "U" "M 8 3 Q 14.5 3 14.5 8 Q 14.5 13 8 13 Q 1.5 13 1.5 8 Q 1.5 3 8 3" "Drag; Shift keeps it round."),
     t!("polygon" "Polygon or star" "U" "M 8 1.5 L 10 6 L 14.5 6.3 L 11 9.5 L 12 14 L 8 11.5 L 4 14 L 5 9.5 L 1.5 6.3 L 6 6 Z" "Drag from the centre."),
@@ -171,6 +172,7 @@ pub enum Drag {
     None,
     Objects(Box<crate::art::Grip>),
     Nodes(Box<crate::nodes::NodeGrip>),
+    Sheet(Box<crate::sheets::SheetGrip>),
     /// Choosing the objects in an area.
     Area {
         from: P,
@@ -307,6 +309,8 @@ impl Default for State {
 const OPTIONS: &[(&str, f32)] = &[
     ("tolerance", 20.0),
     ("contiguous", 1.0),
+    ("sheet-with", 1.0),
+    ("swatch-link", 1.0),
     ("all", 1.0),
     ("snap", 1.0),
     ("dim-to", 1.0),
@@ -484,6 +488,7 @@ const VECTOR_TOOLS: &[&str] = &[
     "builder",
     "knife",
     "scissors",
+    "artboard",
     "eyedropper",
     "measure",
     "crop",
@@ -492,7 +497,7 @@ const VECTOR_TOOLS: &[&str] = &[
     "rotate-view",
 ];
 const VECTOR_ONLY: &[&str] = &[
-    "arrow", "node", "freehand", "builder", "knife", "scissors", "arc", "spiral", "grid",
+    "arrow", "node", "freehand", "builder", "knife", "scissors", "arc", "spiral", "grid", "artboard",
 ];
 
 /// Whether a tool can be used in a studio.
@@ -648,6 +653,7 @@ pub fn params(a: &App) -> Vec<Param> {
         )),
         "panel-cut" => v.push(p::slider("panel-gap", "Gap", t.opt("panel-gap"), 0.0, 200.0, 24.0, 0)),
         "text" => v.push(p::slider("text-size", "Size", t.opt("text-size"), 4.0, 500.0, 64.0, 0)),
+        "artboard" => v.push(p::toggle("sheet-with", "Move what lies on it", t.on("sheet-with"))),
         "arrow" => v.push(p::tip(
             p::toggle("scale-strokes", "Strokes and corners grow along", t.on("scale-strokes")),
             "Scaling an object also scales the width of its strokes and its corners",
@@ -1188,13 +1194,13 @@ impl App {
         let canvas = d.doc().canvas();
         match id.as_str() {
             "arrow" => self.object_down(p, shift, ctrl),
+            "artboard" => self.sheet_down(p),
             "node" => self.node_down(p, shift, ctrl),
             "gradient" if vector => self.ramp_down(p),
             "freehand" | "knife" => self.tool.drag = Drag::Path(vec![p]),
             "scissors" => self.snip(p),
             "builder" => self.build_down(p, shift),
-            "text" if vector => self.draw_text(p),
-            "rect" | "ellipse" | "polygon" | "line" | "arc" | "spiral" | "grid" if vector => {
+            "text" | "rect" | "ellipse" | "polygon" | "line" | "arc" | "spiral" | "grid" if vector => {
                 self.tool.drag = Drag::New {
                     from: p,
                     to: p,
@@ -1355,11 +1361,18 @@ impl App {
 
     fn moved(&mut self, s: P, p: P, shift: bool, ctrl: bool, alt: bool) {
         let scale = self.scale;
+        self.files.objects.loose = ctrl;
+        let p = if !shift && matches!(self.tool.drag, Drag::New { .. }) {
+            self.snap_point(p, &[])
+        } else {
+            p
+        };
         match &mut self.tool.drag {
             Drag::None if self.tool.id == "builder" => drop(self.find_regions()),
             Drag::None => {}
             Drag::Nodes(_) => self.node_drag(p, shift, alt),
             Drag::Objects(_) => self.object_drag(p, shift, alt),
+            Drag::Sheet(_) => self.sheet_drag(p, shift, alt),
             Drag::Area { to, .. } => *to = p,
             Drag::New { from, to, center } => {
                 let (from, line) = (*from, self.tool.id == "line");
@@ -1508,6 +1521,7 @@ impl App {
 
     fn up(&mut self, p: P, shift: bool, alt: bool) {
         let drag = std::mem::replace(&mut self.tool.drag, Drag::None);
+        self.files.objects.aim = None;
         let op = [Combine::New, Combine::Add, Combine::Subtract, Combine::Intersect][self.tool.opt("op") as usize & 3];
         let Some(doc) = self.d().map(|d| d.doc().clone()) else {
             return;
@@ -1516,6 +1530,7 @@ impl App {
         match drag {
             Drag::Paint(pt) => self.end_stroke(*pt),
             Drag::Objects(g) => self.object_drop(&g),
+            Drag::Sheet(g) => self.sheet_drop(&g),
             Drag::Nodes(g) => self.node_drop(&g),
             Drag::Area { from, to } => {
                 if dist(from, to) < self.reach(3.0) {
@@ -1532,7 +1547,9 @@ impl App {
                 }
             }
             Drag::New { from, to, center } => {
-                if dist(from, to) >= self.reach(3.0) {
+                if self.tool.id == "text" {
+                    self.draw_text(from, to);
+                } else if dist(from, to) >= self.reach(3.0) {
                     self.draw_figure(from, to, center);
                 }
             }
@@ -3124,6 +3141,7 @@ impl App {
         }
         if self.in_vector() {
             self.object_overlay(d, &mut o, &mut faint);
+            self.sheet_overlay(d, &mut o, &mut guides, &mut faint, &mut labels);
         }
         let size = |a: P, b: P| format!("{:.0} × {:.0}", (a.0 - b.0).abs(), (a.1 - b.1).abs());
         let id = self.tool.id.as_str();

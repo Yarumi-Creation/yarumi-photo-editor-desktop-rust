@@ -15,6 +15,7 @@ pub mod composite;
 pub mod edit;
 pub mod effects;
 pub mod fill;
+pub mod kit;
 pub mod layer;
 pub mod mesh;
 pub mod paint;

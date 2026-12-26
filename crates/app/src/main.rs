@@ -2,6 +2,7 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod art;
+mod assets;
 mod board;
 mod brushes;
 mod colour;
@@ -17,6 +18,7 @@ mod film;
 mod guides;
 mod jobs;
 mod lapse;
+mod letters;
 mod library;
 mod merge;
 mod nodes;
@@ -26,6 +28,7 @@ mod params;
 mod pixels;
 mod prefs;
 mod settings;
+mod sheets;
 mod state;
 mod stylus;
 mod theme;

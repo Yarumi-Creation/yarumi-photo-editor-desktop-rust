@@ -74,6 +74,24 @@ component ObjectsPanel inherits VerticalLayout {
     }
 }
 
+component AlignBar inherits Rectangle {
+    height: 30px;
+    background: Theme.panel-alt;
+    HorizontalLayout {
+        alignment: center;
+        spacing: 2px;
+        padding: 2px;
+        IconButton { icon: Icons.align-left; tip: "Align left edges"; clicked => { App.command("vec-align-left"); } }
+        IconButton { icon: Icons.align-middle; tip: "Align middles across"; clicked => { App.command("vec-align-middle"); } }
+        IconButton { icon: Icons.align-right; tip: "Align right edges"; clicked => { App.command("vec-align-right"); } }
+        IconButton { icon: Icons.align-top; tip: "Align upper edges"; clicked => { App.command("vec-align-top"); } }
+        IconButton { icon: Icons.align-center; tip: "Align middles upright"; clicked => { App.command("vec-align-center"); } }
+        IconButton { icon: Icons.align-bottom; tip: "Align lower edges"; clicked => { App.command("vec-align-bottom"); } }
+        IconButton { icon: Icons.spread-across; tip: "Equal gaps across"; clicked => { App.command("vec-spread-across"); } }
+        IconButton { icon: Icons.spread-down; tip: "Equal gaps down"; clicked => { App.command("vec-spread-down"); } }
+    }
+}
+
 export component VectorWorkspace inherits VerticalLayout {
     callback focus-wanted;
     if !App.fullscreen: Rectangle {
@@ -97,15 +115,17 @@ export component VectorWorkspace inherits VerticalLayout {
         if App.panels: Rectangle {
             width: 300px;
             VerticalLayout {
+                AlignBar {}
                 Panel {
                     vertical-stretch: 3;
                     min-height: 160px;
                     preferred-height: 430px;
                     VerticalLayout {
-                        top := PanelTabs { titles: [App.object-title == "" ? "Object" : App.object-title, "Colour", "View"]; }
+                        top := PanelTabs { titles: [App.object-title == "" ? "Object" : App.object-title, "Assets", "Colour", "View"]; }
                         if top.current == 0: ParamList { vertical-stretch: 1; scope: "object"; params: App.object-params; }
-                        if top.current == 1: ColorPanel {}
-                        if top.current == 2: NavigatorPanel {}
+                        if top.current == 1: ParamList { vertical-stretch: 1; scope: "assets"; params: App.asset-params; }
+                        if top.current == 2: ColorPanel {}
+                        if top.current == 3: NavigatorPanel {}
                     }
                 }
                 Panel {

@@ -272,6 +272,33 @@ pub fn text_of(o: &Object) -> Option<TextSpec> {
     }
 }
 
+/// The area a text flows in.
+fn area_of(o: &Object) -> Option<Rect> {
+    let (w, h) = text_of(o)?.area()?;
+    Some(Rect::new(0.0, 0.0, w, h))
+}
+/// Change the area of a text by `t`, given outside its own transform, and leave its letters as they are. False for
+/// everything else, and when the area would be turned.
+pub fn reshape(o: &mut Object, t: Affine) -> bool {
+    let (Some(r), Some(mut s)) = (area_of(o), text_of(o)) else {
+        return false;
+    };
+    let own = affine(&o.xform);
+    if own.determinant().abs() < 1e-12 {
+        return false;
+    }
+    let t = own.inverse() * t * own;
+    let c = t.as_coeffs();
+    if c[1].abs() + c[2].abs() > 1e-6 {
+        return false;
+    }
+    let r = t.transform_rect_bbox(r);
+    (s.width, s.height) = (Some(r.width().max(1.0) as f32), Some(r.height().max(1.0) as f32));
+    o.xform = (own * Affine::translate((r.x0, r.y0))).as_coeffs();
+    o.kind = Kind::Text(serde_json::to_value(s).unwrap_or_default());
+    true
+}
+
 /// The outline of one object in its own coordinates; for pictures their box, for plain groups nothing.
 pub fn path(o: &Object) -> Option<BezPath> {
     match &o.kind {
@@ -326,6 +353,7 @@ pub fn bounds(o: &Object, m: Affine) -> Option<Rect> {
     let join = |a: Option<Rect>, b: Rect| Some(a.map_or(b, |a| a.union(b)));
     match &o.kind {
         Kind::Group(c) if o.combine.is_none() => c.iter().filter_map(|c| bounds(c, m)).fold(None, join),
+        Kind::Text(_) if area_of(o).is_some() => Some(m.transform_rect_bbox(area_of(o)?)),
         _ => {
             let p = path(o)?;
             (!p.is_empty())
@@ -397,6 +425,7 @@ fn resize(o: &mut Object, sx: f64, sy: f64) -> bool {
             }
             s.size *= sx as f32;
             s.width = s.width.map(|w| w * sx as f32);
+            s.height = s.height.map(|h| h * sx as f32);
             *v = serde_json::to_value(s).unwrap_or_default();
         }
         Kind::Shape(f) => match f {

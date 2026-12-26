@@ -173,6 +173,15 @@ fn shift(l: &mut Layer, dx: i32, dy: i32) {
     }
 }
 
+/// Drawings hold more than their pixels show; a changed canvas may uncover it.
+fn uncover(l: &mut Arc<Layer>) {
+    match &mut Arc::make_mut(l).kind {
+        LayerKind::Derived { source, .. } if source.art.is_some() => source.stale = true,
+        LayerKind::Group(c) => c.iter_mut().for_each(uncover),
+        _ => {}
+    }
+}
+
 /// How a geometric change is applied to pixels.
 enum Geometry {
     Free(Mat3),
@@ -335,6 +344,7 @@ pub fn apply(d: &mut Document, cmd: Command) -> Result<Option<LayerId>, EditErro
         for r in &mut d.refs {
             (r.x, r.y) = m.apply(r.x, r.y);
         }
+        d.boards.iter_mut().for_each(|b| b.transform(&m));
     }
     if studio {
         d.repair();
@@ -565,6 +575,7 @@ fn change(d: &mut Document, cmd: Command) -> Result<Option<LayerId>, EditError> 
             (d.width, d.height) = (r.width() as u32, r.height() as u32);
             for l in &mut d.layers {
                 shift(Arc::make_mut(l), -r.x0, -r.y0);
+                uncover(l);
             }
             let canvas = d.canvas();
             let moved = |p: &Plane| Plane::generate(canvas, |x, y| p.get(x + r.x0, y + r.y0));

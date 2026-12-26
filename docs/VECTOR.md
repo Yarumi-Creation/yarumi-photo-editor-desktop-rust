@@ -42,6 +42,47 @@ compared with a tolerance of a billionth of the drawing's size; pieces thinner t
 nearly coincide leave such slivers. Strokes that become shapes, and the pencil, are approximations: see the
 tolerances in `vector::geometry` and `vector::nodes`.
 
+## Text
+
+**Text** (T) places a line with a click, or an area that text flows in when dragged; the handles then change the area, not the letters. The
+text itself is typed in the panel. Letters selected there can have their own font, weight, size and height, so H₂O or a bold word need
+no second object. Closed sections hold OpenType features, spacing and indents of paragraphs, and columns. **Browse fonts** shows every
+font in its own letters. **Text along a path** takes a text and a shape chosen together.
+
+Texts are shaped with [cosmic-text](https://github.com/pop-os/cosmic-text): ligatures, right-to-left and complex scripts, and letters from
+other fonts where the chosen one has none. The panel names missing fonts, fonts that stepped in, and says how many lines or letters do not
+fit; those are not drawn. Of variable fonts only the weight can be set. Text does not flow around other objects, and
+letters cannot have a colour of their own yet.
+
+## Lining up
+
+The buttons above the panel align the chosen objects with each other, with the artboard they lie on, or with the one chosen last, and
+make the gaps between them equal; **Arrange → Space out…** has more ways and a gap of a given size.
+
+While drawing, moving and scaling, things snap to guides, artboards and their safe margins, edges, middles and points of objects, equal gaps
+and the grid (when shown). The nearest wins; at the same distance guides come first, then artboards, objects, gaps and the grid. Ctrl held
+while dragging turns it off. Settings → Canvas turns it off altogether and sets the distance. Crossings of paths are not among the targets.
+
+## Artboards
+
+The **Artboard** tool draws them, moves them with what lies on them, and sizes them; name, size, bleed and safe margin are in the panel, along with
+sizes for icons, screens, cards and paper. An artboard is a named part of the canvas: it holds nothing itself. An object belongs to the
+first artboard its middle lies on when artboards are moved or duplicated. **Export artboards** writes one file for each, as SVG or with any
+export preset, with everything visible in it; where artboards overlap, both show what lies there. Objects may lie outside of every
+artboard; they are simply in no exported file. Nothing outside the canvas is shown, so new artboards enlarge it where needed.
+
+## Assets
+
+- **Swatches** are colours and gradients that objects follow: change the swatch and they all change. A click fills the chosen objects, a
+  right click colours their strokes. Without the link they only take the colour. Palettes can be read (GIMP, JASC, Adobe) and
+  written (GIMP). There are no spot colours: the program works in RGB and shows CMYK as a proof only.
+- **Styles** hold all fills, strokes, opacity and blending; **text styles** the letters or the paragraphs of a text.
+- **Symbols** are groups with copies. Double-click any copy to change its parts, and all copies follow. Place, size, turn, opacity and
+  blending belong to each copy; **Detach** makes it an ordinary group. A variant is a duplicate of the symbol. Symbols can be nested.
+- **Take assets from a project** adds what another project has. Copying objects to another document brings their assets along.
+
+With two objects chosen the panel shows the contrast of their colours after WCAG 2.
+
 ## SVG
 
 Opening an SVG makes a drawing of real objects. Whatever is left out or changed is listed when it opens, with the line in the file.
@@ -50,7 +91,7 @@ Opening an SVG makes a drawing of real objects. Whatever is left out or changed 
   pictures inside the file.
 - **Reported and left out:** patterns, filters, arrowheads (markers), animation, web content.
 - **Never done:** scripts and event handlers are dropped, and nothing outside the file is loaded, neither from disk nor the network.
-- **Written:** shapes, paths, text as text or outlines, gradients, clips and embedded pictures. SVG has no conic gradients, perspective or
+- **Written:** shapes, paths, text as text (also with styled letters) or outlines, gradients, clips and embedded pictures. SVG has no conic gradients, perspective or
   layer effects; the export says what it had to change.
 
 **Convert** draws an SVG straight to pixels with resvg, so filters and patterns appear there.

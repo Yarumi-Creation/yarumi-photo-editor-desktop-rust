@@ -17,7 +17,7 @@ use yarumi_document::{
 use yarumi_gpu::view::DisplayLut;
 use yarumi_ui::{LayerRow, SideRow, Tab};
 use yarumi_vector::shape::{Figure, ShapeSpec};
-use yarumi_vector::text::{Align, TextSpec};
+use yarumi_vector::text::TextSpec;
 use yarumi_vector::{Paint, SHAPE, Stroke, TEXT};
 
 /// Make a list equal to `new`, touching only rows that differ: replacing the list would interrupt a drag.
@@ -86,6 +86,7 @@ pub fn install(g: &yarumi_ui::App) {
     g.set_film_params(m());
     g.set_tracks(m());
     g.set_page_params(m());
+    g.set_asset_params(m());
     g.set_pages(m());
     g.set_board(m());
     g.set_radial(m());
@@ -103,10 +104,11 @@ pub fn refresh(a: &mut App) {
     let shown = a.settings.paint_tools.clone();
     let tool_rows = tools::rows(|t| tools::fits(&ws, t) && (ws != "paint" || tools::shown_in_paint(&shown, t)));
     if ws == "vector" {
-        let (rows, (title, params)) = (a.object_rows(), a.object_params());
+        let (rows, (title, params), assets) = (a.object_rows(), a.object_params(), a.asset_params());
         a.global(|g| {
             sync(&g.get_objects(), rows);
             sync(&g.get_object_params(), params);
+            sync(&g.get_asset_params(), assets);
             g.set_object_title(title.into());
         });
     }
@@ -655,15 +657,6 @@ fn set_paint(id: &str, v: f32, color: Option<[f32; 3]>, fill: &mut Option<Paint>
     true
 }
 
-pub const WEIGHTS: [(&str, u16); 6] = [
-    ("Thin", 100),
-    ("Light", 300),
-    ("Regular", 400),
-    ("Medium", 500),
-    ("Bold", 700),
-    ("Black", 900),
-];
-
 pub fn fonts() -> &'static [String] {
     static F: std::sync::LazyLock<Vec<String>> = std::sync::LazyLock::new(|| {
         let mut v = vec!["System font".to_string()];
@@ -682,71 +675,6 @@ pub fn font_at(v: f32) -> String {
         0 => String::new(),
         i => fonts()[i.min(fonts().len() - 1)].clone(),
     }
-}
-
-/// What a text says and how it is set, without its colours.
-pub fn text_params(t: &TextSpec, v: &mut Vec<Param>) {
-    v.push(p::multiline("text", "Text", &t.text));
-    let i = fonts().iter().position(|f| f.eq_ignore_ascii_case(&t.font));
-    if i.is_none() && !t.font.is_empty() {
-        v.push(p::note(&format!(
-            "\"{}\" is not installed; another font is used.",
-            t.font
-        )));
-    }
-    v.push(p::choice("font", "Font", fonts(), i.unwrap_or(0)));
-    let w = WEIGHTS.iter().position(|w| w.1 >= t.weight).unwrap_or(2);
-    v.push(p::choice("weight", "Weight", WEIGHTS.iter().map(|w| w.0), w));
-    v.push(p::toggle("italic", "Italic", t.italic));
-    v.push(p::slider("size", "Size", t.size, 4.0, 500.0, 48.0, 0));
-    v.push(p::choice(
-        "align",
-        "Align",
-        ["Left", "Centre", "Right", "Justify"],
-        t.align as usize,
-    ));
-    v.push(p::slider(
-        "tracking",
-        "Letter spacing",
-        t.tracking,
-        -200.0,
-        1000.0,
-        0.0,
-        0,
-    ));
-    v.push(p::slider("leading", "Line height", t.leading, 0.5, 4.0, 1.2, 2));
-    v.push(p::slider(
-        "wrap",
-        "Wrap width",
-        t.width.unwrap_or(0.0),
-        0.0,
-        4000.0,
-        0.0,
-        0,
-    ));
-}
-
-/// The same back into the text. False when the control was not one of those.
-pub fn set_text(s: &mut TextSpec, what: &str, v: f32, t: &str) -> bool {
-    match what {
-        "text" => s.text = t.into(),
-        "font" => {
-            s.font = if v < 1.0 {
-                String::new()
-            } else {
-                fonts()[(v as usize).min(fonts().len() - 1)].clone()
-            }
-        }
-        "weight" => s.weight = WEIGHTS[(v as usize).min(WEIGHTS.len() - 1)].1,
-        "italic" => s.italic = v > 0.5,
-        "size" => s.size = v,
-        "align" => s.align = [Align::Left, Align::Center, Align::Right, Align::Justify][(v as usize).min(3)],
-        "tracking" => s.tracking = v,
-        "leading" => s.leading = v,
-        "wrap" => s.width = (v >= 1.0).then_some(v),
-        _ => return false,
-    }
-    true
 }
 
 fn properties(a: &App) -> (String, Vec<Param>) {
@@ -820,7 +748,7 @@ fn properties(a: &App) -> (String, Vec<Param>) {
         LayerKind::Derived { source, .. } if source.kind == TEXT => {
             title = "Text".into();
             if let Some(t) = spec::<TextSpec>(source) {
-                text_params(&t, &mut v);
+                a.text_params(&t, &mut v);
                 paint_params(a, &mut v, Some(&t.fill), false);
                 stroke_params(a, &mut v, t.stroke.as_ref());
                 if t.along.is_some() {
@@ -1121,7 +1049,7 @@ impl App {
         let Some(mut s) = spec::<TextSpec>(&source) else { return };
         let before = s.clone();
         match what {
-            _ if set_text(&mut s, what, v, t) => {}
+            _ if crate::letters::set_text(&mut s, what, v, t, self.letters.range) => {}
             "along-off" => s.along = None,
             "along" => {
                 let Some(d) = self.d() else { return };

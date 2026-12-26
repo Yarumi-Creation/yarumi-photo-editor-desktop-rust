@@ -6,6 +6,10 @@
 - Vector Studio: a workspace for editable shapes, paths and text, and SVG files that open as real objects.
 - Vector Studio: editing points and handles, pencil, knife, scissors, gradients on the canvas, combining shapes (also with editable parts),
   shape builder, outlining strokes.
+- Vector Studio: artboards with sizes, bleed and export; aligning and spacing out; snapping to objects, guides, artboards, equal gaps and
+  the grid; swatches, styles and symbols that change everywhere at once, also taken from other projects.
+- Text everywhere: letters set differently within a text, superscript and subscript, OpenType features, paragraph spacing and indents,
+  areas with columns, a font browser, and notes about missing fonts and text that does not fit. Letter and paragraph styles in drawings.
 - Converting an SVG on Linux left text out when its font was missing; another font is used now.
 - Closed shapes could miss their last side when it was measured or selected.
 

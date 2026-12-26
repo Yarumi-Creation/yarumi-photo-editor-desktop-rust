@@ -761,46 +761,35 @@ impl Writer<'_> {
             return self.line(&format!("<{head}{both} d=\"{d}\"/>"));
         }
         let lines = text::lines(&t);
-        let family = match t.font.as_str() {
-            "" => "sans-serif".to_string(),
-            f @ ("serif" | "monospace") => f.to_string(),
-            f => format!("'{}', sans-serif", f.replace('\'', "")),
-        };
-        let mut s = format!(
-            " font-family=\"{}\" font-size=\"{}\"",
-            escape(&family),
-            self.n(t.size as f64)
-        );
-        if t.weight != 400 {
-            let _ = write!(s, " font-weight=\"{}\"", t.weight);
-        }
-        if t.italic {
-            s += " font-style=\"italic\"";
-        }
-        if t.tracking != 0.0 {
-            let _ = write!(
-                s,
-                " letter-spacing=\"{}\"",
-                self.n((t.tracking * t.size) as f64 / 1000.0)
-            );
-        }
+        let mut s = self.font(&t, None);
         if t.align == crate::Align::Justify {
             self.note("Justified text is written with its normal word spaces");
         }
-        let one = lines.len() == 1;
-        let simple = one
-            && (TextSpec {
-                leading: 1.2,
-                align: crate::Align::Left,
-                width: None,
-                ..t.clone()
-            }) == t;
-        if self.o.editable && !simple {
+        let one = lines.len() == 1 && t.features.is_empty() && lines[0].span.is_none();
+        let plain = TextSpec {
+            text: t.text.clone(),
+            font: t.font.clone(),
+            weight: t.weight,
+            italic: t.italic,
+            size: t.size,
+            tracking: t.tracking,
+            stretch: t.stretch,
+            fill: t.fill.clone(),
+            stroke: t.stroke.clone(),
+            ..Default::default()
+        };
+        if self.o.editable && (!one || plain != t) {
             let j = serde_json::to_string(&t).unwrap_or_default();
             let _ = write!(s, " data-yarumi-text=\"{}\"", escape(&j));
         }
         let head = self.open(o, "text");
         let mut body = String::new();
+        let features: Vec<String> = t.features.iter().map(|(k, v)| format!("'{k}' {v}")).collect();
+        let features = if features.is_empty() {
+            String::new()
+        } else {
+            format!(" style=\"font-feature-settings:{}\"", escape(&features.join(",")))
+        };
         for l in &lines {
             let (x, y) = (self.n(l.x), self.n(l.y));
             // Spaces at the ends would be dropped; they cannot be seen anyway.
@@ -809,10 +798,54 @@ impl Writer<'_> {
                 let _ = write!(s, " x=\"{x}\" y=\"{y}\"");
                 body += &text;
             } else {
-                let _ = write!(body, "<tspan x=\"{x}\" y=\"{y}\">{text}</tspan>");
+                let own = l.span.and_then(|i| t.spans.get(i)).map(|p| t.over(Some(p)));
+                let own = own.map_or(String::new(), |p| self.font(&p, Some(&t)));
+                let _ = write!(body, "<tspan x=\"{x}\" y=\"{y}\"{own}{features}>{text}</tspan>");
             }
         }
         self.line(&format!("<{head}{s}{both}>{body}</text>"));
+    }
+    /// Attributes for the letters, or only those that differ from `from`.
+    fn font(&self, t: &TextSpec, from: Option<&TextSpec>) -> String {
+        let usual = TextSpec::default();
+        let was = from.unwrap_or(&usual);
+        let mut s = String::new();
+        if from.is_none() || t.font != was.font {
+            let family = match t.font.as_str() {
+                "" => "sans-serif".to_string(),
+                f @ ("serif" | "monospace") => f.to_string(),
+                f => format!("'{}', sans-serif", f.replace('\'', "")),
+            };
+            let _ = write!(s, " font-family=\"{}\"", escape(&family));
+        }
+        if from.is_none() || t.size != was.size {
+            let _ = write!(s, " font-size=\"{}\"", self.n(t.size as f64));
+        }
+        if t.weight != was.weight {
+            let _ = write!(s, " font-weight=\"{}\"", t.weight);
+        }
+        if t.italic != was.italic {
+            s += if t.italic {
+                " font-style=\"italic\""
+            } else {
+                " font-style=\"normal\""
+            };
+        }
+        if t.stretch != was.stretch {
+            let _ = write!(
+                s,
+                " font-stretch=\"{}\"",
+                super::WIDTHS[t.stretch.clamp(1, 9) as usize - 1]
+            );
+        }
+        if t.tracking != was.tracking || t.tracking != 0.0 && t.size != was.size {
+            let _ = write!(
+                s,
+                " letter-spacing=\"{}\"",
+                self.n((t.tracking * t.size) as f64 / 1000.0)
+            );
+        }
+        s
     }
 }
 

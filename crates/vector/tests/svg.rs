@@ -266,3 +266,51 @@ fn text_stays_text() {
         o.xform
     );
 }
+
+#[test]
+fn styled_letters_reach_other_programs() {
+    use yarumi_document::art::{Look, Paint};
+    use yarumi_vector::TextSpec;
+    let have = yarumi_vector::text::families();
+    if have.is_empty() {
+        println!("SKIPPED: no fonts here");
+        return;
+    }
+    let mut spec = TextSpec {
+        text: "E = mc2 and more words that wrap".into(),
+        // Named, so that both renderers show the same one.
+        font: have
+            .iter()
+            .find(|f| ["Arial", "Helvetica", "DejaVu Sans", "Liberation Sans"].contains(&f.as_str()))
+            .unwrap_or(&have[0])
+            .clone(),
+        size: 24.0,
+        width: Some(180.0),
+        height: Some(90.0),
+        columns: 2,
+        ..Default::default()
+    };
+    spec.style(6, 7, |p| (p.scale, p.rise) = (Some(0.6), Some(340.0)));
+    spec.style(0, 1, |p| p.weight = Some(700));
+    let mut o = Object::new(Kind::Text(serde_json::to_value(&spec).unwrap()));
+    o.name = "formula".into();
+    o.looks.push(Look::fill(Paint::Flat([0.0, 0.0, 0.0, 1.0])));
+    o.xform = [1.0, 0.0, 0.0, 1.0, 10.0, 10.0];
+    let mut a = Art::default();
+    a.add(o, None);
+    let m = yarumi_document::transform::Mat3::IDENTITY;
+    let (text, _) = svg::write_art(&a, 200, 120, m, &Options::default());
+    assert!(
+        text.contains("font-weight=\"700\">E<") && text.contains("font-size=\"14.4\""),
+        "{text}"
+    );
+    let back = svg::read(text.as_bytes()).unwrap();
+    let o = find(&back.art, "formula");
+    assert_eq!(yarumi_vector::geometry::text_of(o).unwrap(), spec);
+    // What another renderer draws from the plain part of the file lies where it lies here.
+    let (want, _) = svg::rasterize(text.as_bytes(), None).unwrap();
+    let got = show(&back);
+    save("formula", &want, &got);
+    let (mean, _) = differ(&want, &got);
+    assert!(mean < 0.03, "{mean}");
+}

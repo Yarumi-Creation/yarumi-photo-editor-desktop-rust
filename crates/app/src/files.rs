@@ -227,7 +227,7 @@ pub fn read_export(v: &Values, old: &ExportOptions) -> ExportOptions {
     o
 }
 
-fn preset_list(a: &App) -> Vec<(String, ExportOptions)> {
+pub fn preset_list(a: &App) -> Vec<(String, ExportOptions)> {
     let mut v: Vec<(String, ExportOptions)> = ExportOptions::presets()
         .into_iter()
         .map(|(n, o)| (n.into(), o))
@@ -1382,7 +1382,7 @@ impl App {
 }
 
 /// The document as SVG with sRGB colours, and what is different in it.
-fn svg_text(
+pub fn svg_text(
     doc: &Document,
     digits: usize,
     editable: bool,

@@ -16,12 +16,24 @@ use yarumi_document::{Document, Layer, LayerKind, Plane, Tile, TileCoord, TileMa
 pub const EXTENSION: &str = "yphoto";
 /// Raised when older versions could no longer read the file correctly.
 ///
-/// 1: up to 0.1.0. 2: vector drawings. Nothing that version 1 holds has changed its meaning, so its files need no
-/// conversion, and documents without drawings are still written as version 1 for the older program.
+/// 1: up to 0.1.0. 2: vector drawings, what they share, artboards, and texts set in ways the older program would
+/// drop. Nothing that version 1 holds has changed its meaning, so its files need no conversion, and documents without
+/// any of these are still written as version 1 for the older program.
 pub const VERSION: i32 = 2;
 fn version_for(d: &Document) -> i32 {
-    let drawing = |l: &Layer| matches!(&l.kind, LayerKind::Derived { source, .. } if source.art.is_some());
-    if d.stored().iter().any(|l| drawing(l)) { 2 } else { 1 }
+    // Written only when they are not as usual.
+    const TEXT: [&str; 11] = [
+        "stretch", "features", "rise", "spans", "gap", "first", "indent", "height", "columns", "start", "flip",
+    ];
+    let text = |s: &yarumi_document::layer::Source| s.kind == "text" && TEXT.iter().any(|k| s.spec.get(k).is_some());
+    let drawing =
+        |l: &Layer| matches!(&l.kind, LayerKind::Derived { source, .. } if source.art.is_some() || text(source));
+    let more = !d.kit.is_empty() || !d.boards.is_empty();
+    if more || d.stored().iter().any(|l| drawing(l)) {
+        2
+    } else {
+        1
+    }
 }
 /// "YPHO", stored in the SQLite header.
 const APP_ID: i32 = 0x5950_484F;
@@ -589,6 +601,21 @@ mod tests {
         };
         assert_eq!(version(&p), 1);
         let mut d = d;
+        if let LayerKind::Derived { source, .. } = &d.layers[1].kind {
+            let mut text = source.clone();
+            text.kind = "text".into();
+            text.spec = serde_json::json!({ "text": "a" });
+            let of = |s: &yarumi_document::layer::Source| {
+                let mut d = d.clone();
+                if let LayerKind::Derived { source, .. } = &mut Arc::make_mut(&mut d.layers[1]).kind {
+                    *source = s.clone();
+                }
+                version_for(&d)
+            };
+            assert_eq!(of(&text), 1);
+            text.spec["columns"] = 2.into();
+            assert_eq!(of(&text), 2);
+        }
         let mut a = art::Art::default();
         let mut o = art::Object::new(art::Kind::Shape(art::Figure::Ellipse { w: 30.0, h: 20.0 }));
         o.looks.push(art::Look::fill(art::Paint::Flat([0.0, 0.0, 1.0, 1.0])));

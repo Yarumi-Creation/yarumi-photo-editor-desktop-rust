@@ -80,6 +80,8 @@ pub struct Doc {
     pub folded: HashSet<LayerId>,
     /// Chosen objects of the active layer's drawing, the last one leading.
     pub objects: Vec<ObjectId>,
+    /// The chosen artboard.
+    pub sheet: Option<usize>,
     /// Chosen points of the chosen paths.
     pub nodes: Vec<crate::nodes::NodeId>,
     /// The group whose parts are being worked on.
@@ -250,6 +252,7 @@ pub struct App {
     pub dropped: Vec<PathBuf>,
     pub files: files::State,
     pub dialog: Option<Dialog>,
+    pub letters: crate::letters::Letters,
     pub open_groups: HashSet<String>,
     pub page: String,
     pub page_search: String,
@@ -313,6 +316,7 @@ impl App {
             dropped: Vec::new(),
             files: Default::default(),
             dialog: None,
+            letters: Default::default(),
             open_groups: ["Basic", "Effects", "Text", "Shape", "Adjustment", "Mask"]
                 .iter()
                 .map(|s| s.to_string())
@@ -440,6 +444,7 @@ impl App {
             folded: HashSet::new(),
             objects: Vec::new(),
             nodes: Vec::new(),
+            sheet: None,
             inside: None,
             unfolded: HashSet::new(),
             guides: Vec::new(),

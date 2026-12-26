@@ -3,6 +3,19 @@
 mod read;
 mod write;
 
+/// The words for the widths of letters, narrowest first.
+const WIDTHS: [&str; 9] = [
+    "ultra-condensed",
+    "extra-condensed",
+    "condensed",
+    "semi-condensed",
+    "normal",
+    "semi-expanded",
+    "expanded",
+    "extra-expanded",
+    "ultra-expanded",
+];
+
 pub use read::{Drawing, Level, Note, read, unpack};
 use resvg::{tiny_skia, usvg};
 use std::sync::{Arc, LazyLock};

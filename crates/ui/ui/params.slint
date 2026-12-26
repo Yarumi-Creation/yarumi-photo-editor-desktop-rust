@@ -212,6 +212,8 @@ export component ParamLine inherits VerticalLayout {
             text: root.p.text; single-line: false; wrap: word-wrap; color: Theme.text; font-size: Theme.fs; selection-background-color: Theme.accent;
             accessible-role: text-input; accessible-label: root.p.label;
             edited => { App.param(root.scope, root.p.id, 0, self.text, false); }
+            changed cursor-position-byte-offset => { App.param(root.scope, root.p.id + ":sel", self.anchor-position-byte-offset, self.cursor-position-byte-offset, true); }
+            changed anchor-position-byte-offset => { App.param(root.scope, root.p.id + ":sel", self.anchor-position-byte-offset, self.cursor-position-byte-offset, true); }
             changed has-focus => { if !self.has-focus { App.param(root.scope, root.p.id, 0, self.text, true); } }
         }
     }

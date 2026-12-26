@@ -128,6 +128,15 @@ impl App {
                 p::slider("grid", "Grid spacing (pixels)", s.grid, 2.0, 500.0, n.grid, 0),
                 p::toggle("rulers", "Rulers", s.rulers),
                 p::toggle("snapping", "Snap to edges and guides", s.snapping),
+                p::slider(
+                    "snap-reach",
+                    "Snapping distance (vector)",
+                    s.snap_reach,
+                    1.0,
+                    30.0,
+                    n.snap_reach,
+                    0,
+                ),
             ],
             "Drawing tablet" => self.pen_params(),
             "Shortcuts" => {
@@ -335,6 +344,7 @@ impl App {
             "grid" => s.grid = v.max(1.0),
             "rulers" => s.rulers = on,
             "snapping" => s.snapping = on,
+            "snap-reach" => s.snap_reach = v.clamp(1.0, 30.0),
             "log" => s.debug_log = on,
             "keys-reset" => s.shortcuts.clear(),
             "backup" => return self.command("backup-catalog"),

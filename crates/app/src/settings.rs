@@ -58,6 +58,8 @@ pub struct Settings {
     pub rulers: bool,
     pub panels: bool,
     pub snapping: bool,
+    /// Distance on the screen from which things snap.
+    pub snap_reach: f32,
     pub debug_log: bool,
 }
 
@@ -134,6 +136,7 @@ impl Default for Settings {
             rulers: true,
             panels: true,
             snapping: true,
+            snap_reach: 6.0,
             debug_log: false,
         }
     }

@@ -44,6 +44,9 @@ Nobody has used the program for daily work yet.
 | Vector Studio: editing points and lines, pencil, knife, scissors, joining, gradient ends on the canvas | test, window |
 | Vector Studio: subtracting, live combined shapes, shape builder, outlining strokes | test, window |
 | Vector Studio: uniting, intersecting, excluding, dividing, trimming, merging, cropping, joining as one path | test, not tried in the window |
+| Vector Studio: artboards (drawing, duplicating with objects, exporting), aligning, equal gaps, snapping to objects and artboards | test, window |
+| Vector Studio: symbols with copies that follow, paints to swatches, area text, text on a path, font browser | test, window |
+| Vector Studio: styles, text styles, letters set differently, columns, OpenType features, taking assets from a project, arranging artboards | test, not tried in the window |
 | Vector Studio: choosing alike objects, simplifying a path from the menu, adding a gradient colour by double click | not tried yet |
 | SVG in, with a list of what was left out or changed; SVG out | test (pictures compared with resvg, written and read again), window |
 | Colour, histogram, navigator, info, channels, colour samples, guides, grid, rulers, soft proof | window or code |
@@ -67,8 +70,7 @@ Nobody has used the program for daily work yet.
 - Animations have no sound. Lettering in bubbles runs horizontally only.
 - The monitor's profile is not read from the system; choose it in Settings → Colour. HDR screens show normal range.
 - Developing, filters and merging use the processor only.
-- Vector Studio is still growing. Missing so far: snapping and aligning objects, artboards, symbols, swatches,
-  patterns, tracing pictures, SVG source editing and PDF. Drawings are computed by the processor and kept as pixels until they change.
+- Vector Studio is still growing. Missing so far: vector brushes, live effects, patterns, tracing pictures, SVG source editing and PDF. Drawings are computed by the processor and kept as pixels until they change.
 - No PSD, HEIF, AVIF or JPEG XL; PDF is written for comics only; see [FORMAT_SUPPORT.md](docs/FORMAT_SUPPORT.md).
 - No lens profiles; corrections are by hand.
 - Selecting a subject, removing a background, denoising or enlarging with AI needs a model you add. None is included.

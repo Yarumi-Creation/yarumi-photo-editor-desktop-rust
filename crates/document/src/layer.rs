@@ -208,6 +208,11 @@ pub struct Document {
     pub anim: Option<crate::anim::Anim>,
     #[serde(default)]
     pub book: Option<crate::book::Book>,
+    /// Swatches, styles and symbols of the drawings.
+    #[serde(default, skip_serializing_if = "crate::kit::Kit::is_empty")]
+    pub kit: crate::kit::Kit,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub boards: Vec<crate::kit::Artboard>,
     /// Pictures to look at while drawing; never part of the picture itself.
     #[serde(default)]
     pub refs: Vec<Reference>,
@@ -251,6 +256,8 @@ impl Document {
             palette: None,
             anim: None,
             book: None,
+            kit: Default::default(),
+            boards: Vec::new(),
             refs: Vec::new(),
             next_id: 1,
         }
@@ -365,6 +372,8 @@ impl Document {
         }
         self.layers.iter_mut().for_each(art);
         self.assists.retain(crate::assist::Assist::is_sound);
+        self.boards.retain(crate::kit::Artboard::is_sound);
+        self.kit.repair();
         self.refs.retain(|r| {
             [r.x, r.y, r.scale, r.angle, r.opacity as f64]
                 .iter()

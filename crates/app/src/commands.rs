@@ -179,6 +179,8 @@ pub const COMMANDS: &[Cmd] = cmds! {
         "vec-path" "Convert to paths" "Ctrl+Shift+O" Objects
         "vec-clip" "Clip with the top object" "" Objects
         "vec-unclip" "Release the clipping" "" Objects
+        "vec-text-path" "Text along a path" "" Objects
+        "vec-text-free" "Text off the path" "" Objects
         "vec-expand" "Outline strokes" "" Objects
         "" "" "" Nothing
         "vec-same-look" "Choose all that look the same" "" Objects
@@ -190,6 +192,31 @@ pub const COMMANDS: &[Cmd] = cmds! {
         "vec-unlock" "Unlock all objects" "Ctrl+Alt+2" Drawing
         "vec-hide" "Hide objects" "Ctrl+3" Objects
         "vec-show" "Show all objects" "Ctrl+Alt+3" Drawing
+    }
+    "Arrange" {
+        "vec-align-left" "Align left edges" "" Objects
+        "vec-align-middle" "Align middles across" "" Objects
+        "vec-align-right" "Align right edges" "" Objects
+        "vec-align-top" "Align upper edges" "" Objects
+        "vec-align-center" "Align middles upright" "" Objects
+        "vec-align-bottom" "Align lower edges" "" Objects
+        "" "" "" Nothing
+        "vec-spread-across" "Equal gaps across" "" Objects
+        "vec-spread-down" "Equal gaps down" "" Objects
+        "vec-spread" "Space out…" "" Objects
+        "" "" "" Nothing
+        "vec-symbol" "New symbol" "" Objects
+        "vec-detach" "Detach from symbol" "" Objects
+        "vec-style" "New style" "" Objects
+        "vec-swatches" "Paints to swatches" "" Objects
+        "vec-assets" "Take assets from a project…" "" Doc
+        "" "" "" Nothing
+        "sheet-tool" "Artboard tool" "" Doc
+        "sheet-canvas" "Artboard as large as the canvas" "" Doc
+        "sheet-duplicate" "Duplicate artboard" "" Doc
+        "sheet-arrange" "Arrange artboards…" "" Doc
+        "sheet-room" "Fit the canvas to artboards" "" Doc
+        "sheet-export" "Export artboards…" "" Doc
     }
     "Path" {
         "vec-unite" "Unite" "" Objects
@@ -484,6 +511,8 @@ pub fn menus(a: &App) -> Option<Vec<Menu>> {
         "Adjust",
         "Layer",
         "Object",
+        "Path",
+        "Arrange",
         "Select",
         "Filter",
         "Styles",
@@ -515,7 +544,14 @@ pub fn menus(a: &App) -> Option<Vec<Menu>> {
             },
         );
     }
-    out.retain(|m| !m.1.is_empty());
+    // Menus about nothing that can be done here would only crowd the others out.
+    let vector = a.in_vector();
+    out.retain(|m| match m.0 {
+        _ if m.1.is_empty() => false,
+        "Path" | "Arrange" => vector,
+        "Paint" => !vector,
+        _ => true,
+    });
     // Entries are rebuilt often and rarely differ; an open menu must not flicker.
     let mut h = DefaultHasher::new();
     out.iter().flat_map(|m| &m.1).for_each(|e| {
@@ -810,6 +846,9 @@ impl App {
         }
         if id.starts_with("vec-") || id.starts_with("node-") {
             return self.vector_command(id);
+        }
+        if id.starts_with("sheet-") {
+            return self.sheet_command(id);
         }
         let layer = self.d().and_then(Doc::active);
         match id {
@@ -1587,6 +1626,7 @@ impl App {
                 let mut new = f(&doc)?;
                 let k = yarumi_formats::color::Converter::new(&doc.color, &new.color, Rendering::RelativeColorimetric)
                     .map_err(|e| e.to_string())?;
+                new.kit.recolor(&|c| k.color(c));
                 let ids: Vec<LayerId> = new.walk().iter().map(|(_, l)| l.id).collect();
                 for id in ids {
                     if let Some(LayerKind::Derived { source, .. }) = new.layer_mut(id).map(|l| &mut l.kind)
@@ -1871,6 +1911,16 @@ pub fn connect(ui: &yarumi_ui::MainWindow) {
     g.on_palette_search(|t| with(|a| a.search(&t)));
     g.on_param(|scope, id, v, t, done| {
         with(|a| {
+            if a.letters_param(&id, v, &t) {
+                return;
+            }
+            if id.starts_with("fold-") {
+                if !a.open_groups.remove(id.as_str()) {
+                    a.open_groups.insert(id.into());
+                }
+                a.dirty.panels = true;
+                return;
+            }
             // Only colour fields in panels send "pick"; each scope opens its own picker.
             match scope.as_str() {
                 "layer" => a.layer_param(&id, v, done),
@@ -1879,6 +1929,7 @@ pub fn connect(ui: &yarumi_ui::MainWindow) {
                 "brushes" => a.brush_filter_param(&id, &t),
                 "brush" => a.brush_param(&id, v, &t),
                 "colour" => a.colour_param(&id, v, &t, done),
+                "assets" => a.asset_param(&id, v, &t, done),
                 "guides" => a.guide_param(&id, v, done),
                 "studio" => a.studio_side(&id, v, &t, done),
                 "film" => a.film_param(&id, v, &t, done),

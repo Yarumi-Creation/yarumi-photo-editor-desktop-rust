@@ -4,6 +4,7 @@
 //! Objects are shared through `Arc`, so a change copies only the objects above it and history stays small.
 //! All lengths are in the drawing's own units; [`crate::layer::Source::xform`] maps them to pixels.
 
+use crate::kit::KitId;
 use crate::{BlendMode, Rgba};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
@@ -86,6 +87,12 @@ pub struct Object {
     /// Makes a group one shape out of what it holds, drawn with the group's own fills and strokes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub combine: Option<Combine>,
+    /// The symbol of the document a group is a copy of.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub symbol: Option<KitId>,
+    /// The style its fills and strokes come from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub style: Option<KitId>,
     /// Fills and strokes, bottom first.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub looks: Vec<Look>,
@@ -278,14 +285,40 @@ pub struct Look {
     pub opacity: f32,
     pub paint: Paint,
     pub place: Place,
+    /// The swatch of the document the paint comes from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub swatch: Option<KitId>,
 }
 impl Look {
+    pub fn is_sound(&self) -> bool {
+        let ok = |v: &[f64]| v.iter().all(|v| v.is_finite() && v.abs() < 1e12);
+        self.opacity.is_finite()
+            && match &self.paint {
+                Paint::Flat(c) => c.iter().all(|v| v.is_finite()),
+                Paint::Ramp(r) => {
+                    !r.stops.is_empty()
+                        && ok(&r.xform)
+                        && r.stops
+                            .iter()
+                            .all(|s| s.at.is_finite() && s.color.iter().all(|v| v.is_finite()))
+                        && r.stops.is_sorted_by(|a, b| a.at <= b.at)
+                        && r.focus.is_none_or(|f| ok(&f))
+                }
+            }
+            && self.pen().is_none_or(|p| {
+                ok(&[p.width, p.miter, p.dash_offset])
+                    && p.width >= 0.0
+                    && ok(&p.dash)
+                    && p.dash.iter().all(|d| *d >= 0.0)
+            })
+    }
     pub fn fill(paint: Paint) -> Self {
         Self {
             on: true,
             opacity: 1.0,
             paint,
             place: Place::Fill { evenodd: false },
+            swatch: None,
         }
     }
     pub fn stroke(paint: Paint, pen: Pen) -> Self {
@@ -475,6 +508,8 @@ impl Object {
             blend: BlendMode::Normal,
             kind,
             combine: None,
+            symbol: None,
+            style: None,
             looks: Vec::new(),
             clip: None,
             mask: None,
@@ -483,6 +518,7 @@ impl Object {
     }
     pub fn label(&self) -> &'static str {
         match &self.kind {
+            Kind::Group(_) if self.symbol.is_some() => "Symbol",
             Kind::Group(_) if self.combine.is_some() => "Combined shape",
             Kind::Group(_) => "Group",
             Kind::Shape(f) => f.label(),
@@ -510,32 +546,15 @@ impl Object {
             c.iter_mut().for_each(|o| Arc::make_mut(o).recolor(f));
         }
     }
+    pub fn is_sound(&self) -> bool {
+        self.sound(0)
+    }
     fn sound(&self, depth: usize) -> bool {
         self.alone(depth) && self.children().iter().all(|o| o.sound(depth + 1))
     }
     /// The same without looking at what a group holds.
     fn alone(&self, depth: usize) -> bool {
         let ok = |v: &[f64]| v.iter().all(|v| v.is_finite() && v.abs() < 1e12);
-        let ramp = |p: &Paint| match p {
-            Paint::Flat(c) => c.iter().all(|v| v.is_finite()),
-            Paint::Ramp(r) => {
-                !r.stops.is_empty()
-                    && ok(&r.xform)
-                    && r.stops
-                        .iter()
-                        .all(|s| s.at.is_finite() && s.color.iter().all(|v| v.is_finite()))
-                    && r.stops.is_sorted_by(|a, b| a.at <= b.at)
-                    && r.focus.is_none_or(|f| ok(&f))
-            }
-        };
-        let pen = |l: &Look| {
-            l.pen().is_none_or(|p| {
-                ok(&[p.width, p.miter, p.dash_offset])
-                    && p.width >= 0.0
-                    && ok(&p.dash)
-                    && p.dash.iter().all(|d| *d >= 0.0)
-            })
-        };
         let figure = |f: &Figure| match f {
             Figure::Rect { w, h, corners } => ok(&[*w, *h]) && corners.iter().all(|c| ok(&[c.size])),
             Figure::Ellipse { w, h } => ok(&[*w, *h]),
@@ -552,10 +571,7 @@ impl Object {
         depth < MAX_DEPTH
             && ok(&self.xform)
             && self.opacity.is_finite()
-            && self
-                .looks
-                .iter()
-                .all(|l| l.opacity.is_finite() && ramp(&l.paint) && pen(l))
+            && self.looks.iter().all(Look::is_sound)
             && self.clip.iter().chain(&self.mask).all(|o| o.sound(depth + 1))
             && match &self.kind {
                 Kind::Group(_) => true,

@@ -328,6 +328,17 @@ impl App {
                 (from.0, at.1)
             };
         }
+        if let What::Node(n) = what
+            && !shift
+            && let Some(w) = Way::new(&b, n.0)
+            && let Some(Kind::Shape(Figure::Path(c))) = b.art.get(n.0).map(|o| &o.kind)
+            && let Some(q) = c.get(n.1).and_then(|c| c.nodes.get(n.2)).map(|a| w.out(a.at))
+        {
+            let q = (q.0 + at.0 - from.0, q.1 + at.1 - from.1);
+            let skip: Vec<ObjectId> = sel.iter().map(|n| n.0).collect();
+            let s = self.snap_point(q, &skip);
+            to = (at.0 + s.0 - q.0, at.1 + s.1 - q.1);
+        }
         let path = |art: &mut Art, id: ObjectId, f: &mut dyn FnMut(&mut Vec<Contour>)| {
             if let Some(Kind::Shape(Figure::Path(c))) = art.get_mut(id).map(|o| &mut o.kind) {
                 f(c);
@@ -423,7 +434,7 @@ impl App {
                             if let Paint::Ramp(was) = &l.paint {
                                 (r.stops, r.spread) = (was.stops.clone(), was.spread);
                             }
-                            l.paint = Paint::Ramp(r);
+                            (l.paint, l.swatch) = (Paint::Ramp(r), None);
                         }
                         None => o.looks.push(Look::fill(Paint::Ramp(r))),
                     }
@@ -442,8 +453,8 @@ impl App {
             What::Corner(..) => "Round corners",
             What::Ramp(..) => "Change gradient",
         };
-        if let Some(d) = self.dm().filter(|_| g.moved) {
-            d.ed.commit(name);
+        if g.moved {
+            self.finish_art(g.layer, name);
         }
     }
     pub fn node_double(&mut self, at: P) {
@@ -789,11 +800,10 @@ impl App {
             return;
         }
         let mut art = (*b.art).clone();
-        if let Some(Paint::Ramp(r)) = art
-            .get_mut(id)
-            .and_then(|o| o.looks.get_mut(look))
-            .map(|l| &mut l.paint)
-        {
+        if let Some(Paint::Ramp(r)) = art.get_mut(id).and_then(|o| o.looks.get_mut(look)).map(|l| {
+            l.swatch = None;
+            &mut l.paint
+        }) {
             let stop = Stop {
                 at: t as f32,
                 color: r.color(t),

@@ -11,6 +11,7 @@ use yarumi_document::art::{
     Anchor, ArcEnds, Art, Cap, Combine, Contour, Corner, CornerKind, Figure, Join, Joint, Kind, Look, Object, ObjectId,
     Paint, Pen, Place, Ramp, RampKind, Side, Stop,
 };
+use yarumi_document::kit::Kit;
 use yarumi_document::transform::Mat3;
 use yarumi_document::{BlendMode, ColorSpace, Command, Layer, LayerId, LayerKind};
 use yarumi_formats::color::{Converter, Rendering};
@@ -24,7 +25,11 @@ type P = (f64, f64);
 #[derive(Default)]
 pub struct State {
     /// Copied objects, and the same as the SVG text that is on the clipboard.
-    clip: Option<(Vec<Arc<Object>>, ColorSpace, String)>,
+    clip: Option<(Vec<Arc<Object>>, ColorSpace, String, Kit)>,
+    pub assets: crate::assets::Assets,
+    pub aim: Option<crate::sheets::Aim>,
+    /// Ctrl is held: nothing snaps.
+    pub loose: bool,
     pub regions: Option<crate::nodes::Regions>,
 }
 
@@ -38,7 +43,7 @@ pub struct Board {
 }
 
 impl Board {
-    fn of(l: &Layer) -> Option<Self> {
+    pub fn of(l: &Layer) -> Option<Self> {
         let LayerKind::Derived { source, .. } = &l.kind else {
             return None;
         };
@@ -55,6 +60,11 @@ impl Board {
     }
     pub fn to_canvas(&self, q: P) -> P {
         self.m.apply(q.0, q.1)
+    }
+    /// The same without perspective.
+    pub fn to_canvas_affine(&self) -> Affine {
+        let m = self.m.0;
+        Affine::new([m[0], m[3], m[1], m[4], m[2], m[5]].map(|v| v / m[8]))
     }
     /// Pixels to one unit of the drawing.
     pub fn zoom(&self) -> f64 {
@@ -102,7 +112,7 @@ fn frame_of(a: &Art, ids: &[ObjectId]) -> Option<[P; 4]> {
     }
     Some(corners(box_of(a, ids)?, Affine::IDENTITY))
 }
-fn box_of(a: &Art, ids: &[ObjectId]) -> Option<Rect> {
+pub fn box_of(a: &Art, ids: &[ObjectId]) -> Option<Rect> {
     ids.iter()
         .filter_map(|id| geometry::bounds(a.get(*id)?, geometry::around(a, *id)))
         .reduce(|a, b| a.union(b))
@@ -141,7 +151,7 @@ fn thick(mut q: [P; 4], least: f64) -> [P; 4] {
 }
 
 /// Change objects by `t`, given in the drawing's coordinates.
-fn change(a: &mut Art, ids: &[ObjectId], t: Affine, strokes: bool) {
+pub fn change(a: &mut Art, ids: &[ObjectId], t: Affine, strokes: bool) {
     for id in a.outermost(ids) {
         let m = geometry::around(a, id);
         if m.determinant().abs() < 1e-12 {
@@ -154,7 +164,7 @@ fn change(a: &mut Art, ids: &[ObjectId], t: Affine, strokes: bool) {
 }
 
 /// Put a copy of each object right above it.
-fn duplicate(a: &mut Art, ids: &[ObjectId]) -> Vec<ObjectId> {
+pub fn duplicate(a: &mut Art, ids: &[ObjectId]) -> Vec<ObjectId> {
     let mut new = Vec::new();
     for id in a.outermost(ids) {
         let Some(o) = a.get(id) else { continue };
@@ -310,7 +320,7 @@ fn choose<T: PartialEq + Copy>(id: &str, label: &str, list: &[(&str, T)], now: T
 fn chosen<T: Copy>(list: &[(&str, T)], v: f32) -> T {
     list[(v as usize).min(list.len() - 1)].1
 }
-fn short(v: f64) -> String {
+pub fn short(v: f64) -> String {
     let s = format!("{v:.3}");
     s.trim_end_matches('0').trim_end_matches('.').to_string()
 }
@@ -351,7 +361,10 @@ impl App {
     pub fn choose_objects(&mut self, ids: Vec<ObjectId>) {
         if let Some(d) = self.dm() {
             d.nodes.retain(|n| ids.contains(&n.0));
-            d.objects = ids;
+            let same = std::mem::replace(&mut d.objects, ids) == d.objects;
+            if !same {
+                self.letters.range = None;
+            }
         }
         self.dirty.panels = true;
         self.dirty.overlay = true;
@@ -367,10 +380,19 @@ impl App {
             }
         });
         if done {
-            d.ed.commit(name);
+            self.finish_art(id, name);
         }
         self.dirty.panels = true;
         self.dirty.overlay = true;
+    }
+    /// Complete a step. If it changed a copy of a symbol, the other copies follow.
+    pub fn finish_art(&mut self, id: LayerId, name: &str) {
+        if let Some(d) = self.dm() {
+            if !d.doc().kit.symbols.is_empty() {
+                d.ed.edit_live(|x| yarumi_vector::kit::spread(x, id));
+            }
+            d.ed.commit(name);
+        }
     }
     /// Change the chosen objects in one step. `f` returns what is chosen afterwards.
     pub fn change_objects(
@@ -418,7 +440,11 @@ impl App {
             }
         }
         let mut art = (*b.art).clone();
+        let below = o.locked;
         let id = art.add(o, into);
+        if below && let Some(o) = art.objects.pop() {
+            art.objects.insert(0, o);
+        }
         self.put_art(b.layer, art, &name, true);
         self.choose_objects(vec![id]);
     }
@@ -553,6 +579,14 @@ impl App {
     pub fn object_drag(&mut self, at: P, shift: bool, alt: bool) {
         let (near, strokes) = (self.reach(3.0), self.tool.on("scale-strokes"));
         let Some(b) = self.board_here() else { return };
+        let Drag::Objects(g) = &self.tool.drag else {
+            return;
+        };
+        let at = if g.moved {
+            self.snapped(&b, g.from, g.handle, g.quad, g.ids.clone(), at, shift)
+        } else {
+            at
+        };
         let Drag::Objects(g) = &mut self.tool.drag else {
             return;
         };
@@ -584,10 +618,65 @@ impl App {
         if copy {
             ids = duplicate(&mut art, &ids);
         }
-        change(&mut art, &ids, t, strokes);
+        // The area of a text changes without stretching its letters.
+        let area = match ids[..] {
+            [i] if g.handle < 8 => {
+                let m = geometry::around(&art, i);
+                let t = m.inverse() * t * m;
+                (m.determinant().abs() > 1e-12) && art.get_mut(i).is_some_and(|o| geometry::reshape(o, t))
+            }
+            _ => false,
+        };
+        if !area {
+            change(&mut art, &ids, t, strokes);
+        }
         let layer = g.layer;
         self.put_art(layer, art, "", false);
         self.choose_objects(ids);
+    }
+    /// Where the pointer would have to be for the dragged frame to lie on something near.
+    #[allow(clippy::too_many_arguments)]
+    fn snapped(
+        &mut self,
+        b: &Board,
+        from: P,
+        handle: usize,
+        quad: [P; 4],
+        ids: Vec<ObjectId>,
+        at: P,
+        shift: bool,
+    ) -> P {
+        let (c, from) = (quad.map(|q| b.to_canvas(q)), b.to_canvas(from));
+        let upright = (c[0].1 - c[1].1).abs() < 0.01 && (c[0].0 - c[3].0).abs() < 0.01;
+        let d = (at.0 - from.0, at.1 - from.1);
+        let by = |q: P, to: P| (at.0 + to.0 - q.0, at.1 + to.1 - q.1);
+        match handle {
+            8 if !shift => {
+                let r = c.iter().fold(Rect::from_points(c[0], c[2]), |r, q| r.union_pt(*q));
+                let s = self.snap_box(
+                    r + yarumi_vector::kurbo::Vec2::from(d),
+                    crate::sheets::WHOLE,
+                    &ids,
+                    None,
+                );
+                (at.0 + s.x, at.1 + s.y)
+            }
+            0..8 if upright && !(shift && handle < 4) => {
+                let corner = if handle < 4 {
+                    c[handle]
+                } else {
+                    let (a, b) = (c[handle - 4], c[(handle - 3) % 4]);
+                    ((a.0 + b.0) / 2.0, (a.1 + b.1) / 2.0)
+                };
+                let q = (corner.0 + d.0, corner.1 + d.1);
+                let to = self.snap_handle(handle, q, &ids, None);
+                by(q, to)
+            }
+            _ => {
+                self.files.objects.aim = None;
+                at
+            }
+        }
     }
     pub fn object_drop(&mut self, g: &Grip) {
         let name = match g.handle {
@@ -596,8 +685,8 @@ impl App {
             9 => "Turn objects",
             _ => "Scale objects",
         };
-        if let Some(d) = self.dm().filter(|_| g.moved) {
-            d.ed.commit(name);
+        if g.moved {
+            self.finish_art(g.layer, name);
         }
     }
     pub fn object_double(&mut self, at: P) {
@@ -708,8 +797,11 @@ impl App {
         o.looks = self.new_looks(!closed);
         self.add_object(o);
     }
-    pub fn draw_text(&mut self, at: P) {
-        if let Some((_, trail)) = self.trail_at(at)
+    /// A click starts a line of text, dragging an area that text flows in.
+    pub fn draw_text(&mut self, at: P, to: P) {
+        let area = (dist(at, to) >= self.reach(6.0)).then(|| Rect::from_points(at, to));
+        if area.is_none()
+            && let Some((_, trail)) = self.trail_at(at)
             && let Some(b) = self.board_here()
             && let Some(id) = trail
                 .last()
@@ -721,10 +813,12 @@ impl App {
         let spec = TextSpec {
             text: "Text".into(),
             size,
+            width: area.map(|r| r.width() as f32),
+            height: area.map(|r| r.height() as f32),
             ..Default::default()
         };
         let mut o = Object::new(Kind::Text(serde_json::to_value(spec).unwrap_or_default()));
-        (o.xform[4], o.xform[5]) = (at.0, at.1 - size as f64);
+        (o.xform[4], o.xform[5]) = area.map_or((at.0, at.1 - size as f64), |r| (r.x0, r.y0));
         let c = self.to_doc(self.fg);
         o.looks.push(Look::fill(Paint::Flat([c[0], c[1], c[2], 1.0])));
         self.add_object(o);
@@ -775,6 +869,15 @@ impl App {
         {
             let o = Object::new(Kind::Shape(f));
             trace(out, &o, &Mat3::translate(at.0, at.1), &mut budget);
+        }
+        if let Drag::New { from, to, .. } = &self.tool.drag
+            && self.tool.id == "text"
+        {
+            for (i, q) in [*from, (to.0, from.1), *to, (from.0, to.1)].iter().enumerate() {
+                let s = self.screen(d, *q);
+                let _ = write!(out, "{}{:.1} {:.1} ", if i == 0 { 'M' } else { 'L' }, s.0, s.1);
+            }
+            out.push_str("Z ");
         }
         let Some(b) = self.board_here() else { return };
         let around = |id| {
@@ -964,6 +1067,9 @@ impl App {
     // ---- Properties -------------------------------------------------------------------------------------------
 
     pub fn object_params(&self) -> (String, Vec<Param>) {
+        if self.tool.id == "artboard" {
+            return self.sheet_params();
+        }
         let Some(b) = self.board_here() else {
             return (
                 "Object".into(),
@@ -997,6 +1103,24 @@ impl App {
                 "Angle",
                 short((q[1].1 - q[0].1).atan2(q[1].0 - q[0].0).to_degrees()),
             ));
+        }
+        v.push(self.align_rows());
+        if let [i, j] = ids[..]
+            && let (Some(x), Some(y)) = (b.art.get(i), b.art.get(j))
+        {
+            v.extend(self.contrast_note(x, y));
+        }
+        if let Some(s) = o.symbol.and_then(|s| self.d()?.doc().kit.symbol(s)) {
+            v.push(p::note(&format!(
+                "A copy of the symbol \"{}\". Double-click it to change all copies.",
+                s.name
+            )));
+        }
+        if let Some(s) = o.style.and_then(|s| self.d()?.doc().kit.style(s)) {
+            v.push(p::note(&format!(
+                "Style: {}. Changing the look here lets go of it.",
+                s.name
+            )));
         }
         if ids.len() == 1 {
             self.figure_params(o, &mut v);
@@ -1076,7 +1200,7 @@ impl App {
             }
             Kind::Text(_) => {
                 if let Some(t) = geometry::text_of(o) {
-                    crate::panels::text_params(&t, v);
+                    self.text_params(&t, v);
                 }
             }
             _ => {}
@@ -1087,6 +1211,12 @@ impl App {
         let id = |t: &str| format!("k{i}:{t}");
         let color = |c: &[f32; 4]| self.doc_to_screen([c[0], c[1], c[2]]);
         v.push(p::title(if l.pen().is_some() { "Stroke" } else { "Fill" }));
+        if let Some(s) = l.swatch.and_then(|s| self.d()?.doc().kit.swatch(s)) {
+            v.push(p::note(&format!(
+                "Swatch: {}",
+                if s.name.is_empty() { "without a name" } else { &s.name }
+            )));
+        }
         v.push(p::toggle(&id("on"), "Shown", l.on));
         match &l.paint {
             Paint::Flat(c) => {
@@ -1154,6 +1284,13 @@ impl App {
     }
 
     pub fn object_param(&mut self, id: &str, v: f32, text: &str, done: bool) {
+        if self.tool.id == "artboard" {
+            return self.sheet_param(id, v, text);
+        }
+        if id == "align-to" {
+            self.tool.opts.insert(id.into(), v);
+            return;
+        }
         if text == "pick" {
             let start = self.global(|g| {
                 let list = g.get_object_params();
@@ -1221,10 +1358,10 @@ impl App {
             }
             _ => {}
         }
-        let looks = self.new_looks(false);
+        let (looks, range) = (self.new_looks(false), self.letters.range);
         for i in ids {
             let Some(o) = art.get_mut(i) else { continue };
-            set_object(o, id, v, text, number, color, &looks);
+            set_object(o, id, v, text, number, color, &looks, range);
         }
         self.put_art(b.layer, art, "Change object", done);
     }
@@ -1293,7 +1430,7 @@ impl App {
             }
         }
         let (text, _) = svg::write_art(&art, doc.width, doc.height, b.m, &svg::Options::default());
-        self.files.objects.clip = Some((list, doc.color.clone(), text.clone()));
+        self.files.objects.clip = Some((list, doc.color.clone(), text.clone(), doc.kit.clone()));
         let put = self
             .clipboard()
             .and_then(|c| c.set_text(text).map_err(|e| e.to_string()));
@@ -1311,9 +1448,9 @@ impl App {
         };
         // Some systems change the line ends.
         let same = |a: &str, b: &str| a.split_whitespace().eq(b.split_whitespace());
-        let (mut list, from) = match (text, own) {
-            (Ok(t), Some((list, c, was))) if same(&t, &was) => (list, c),
-            (Err(_), Some((list, c, _))) => (list, c),
+        let (mut list, from, kit) = match (text, own) {
+            (Ok(t), Some((list, c, was, k))) if same(&t, &was) => (list, c, k),
+            (Err(_), Some((list, c, _, k))) => (list, c, k),
             (Ok(t), _) if t.contains("<svg") => match svg::read(t.as_bytes()) {
                 Ok(d) => {
                     if !d.notes.is_empty() {
@@ -1325,18 +1462,28 @@ impl App {
                         geometry::transform(Arc::make_mut(&mut o), m, true);
                         o
                     });
-                    (list.collect(), ColorSpace::Srgb)
+                    (list.collect(), ColorSpace::Srgb, Kit::default())
                 }
                 Err(e) => return self.fail(&format!("The SVG on the clipboard cannot be read: {e}")),
             },
             // A picture goes the usual way.
             _ => return self.paste(false),
         };
+        let mut kit = kit;
         if from != color
             && let Ok(c) = Converter::new(&from, &color, Rendering::RelativeColorimetric)
         {
+            kit.recolor(&|v| c.color(v));
             for o in &mut list {
                 Arc::make_mut(o).recolor(&|v| c.color(v));
+            }
+        }
+        // Belongs to the step that follows.
+        if let Some(d) = self.dm() {
+            let mut own = d.doc().kit.clone();
+            yarumi_vector::kit::adopt(&mut own, &kit, &mut list);
+            if own != d.doc().kit {
+                d.ed.edit_live(|x| x.kit = own);
             }
         }
         let put = |art: &mut Art, list: Vec<Arc<Object>>| -> Vec<ObjectId> {
@@ -1385,6 +1532,14 @@ impl App {
             Ok(ids.to_vec())
         };
         match id {
+            _ if id.starts_with("vec-align-") || id.starts_with("vec-spread") => self.align_command(id),
+            "vec-symbol" => self.asset_param("y-add", 0.0, "", true),
+            "vec-detach" => self.asset_param("y-detach", 0.0, "", true),
+            "vec-style" => self.asset_param("t-add", 0.0, "", true),
+            "vec-swatches" => self.asset_param("w-add-object", 0.0, "", true),
+            "vec-assets" => self.asset_param("take", 0.0, "", true),
+            "vec-text-path" => self.text_on_path(),
+            "vec-text-free" => self.text_off_path(),
             "vec-layer" => {
                 self.add_drawing(Art::default());
                 self.choose_objects(Vec::new());
@@ -1625,6 +1780,7 @@ impl App {
 }
 
 /// Set one property of an object. Unknown ones and those it does not have are left.
+#[allow(clippy::too_many_arguments)]
 fn set_object(
     o: &mut Object,
     id: &str,
@@ -1633,7 +1789,14 @@ fn set_object(
     number: Option<f64>,
     color: Option<[f32; 3]>,
     new: &[Look],
+    range: Option<(usize, usize)>,
 ) {
+    match id {
+        // What a style sets is changed by hand here, so the object no longer follows it.
+        "opacity" | "blend" | "add-fill" | "add-stroke" => o.style = None,
+        _ if id.starts_with('k') => o.style = None,
+        _ => {}
+    }
     match id {
         "opacity" => o.opacity = v / 100.0,
         "blend" => o.blend = BlendMode::ALL[(v as usize).min(BlendMode::ALL.len() - 1)],
@@ -1670,7 +1833,7 @@ fn set_object(
     }
     if let Kind::Text(spec) = &mut o.kind
         && let Ok(mut t) = serde_json::from_value::<TextSpec>(spec.clone())
-        && crate::panels::set_text(&mut t, id, v, text)
+        && crate::letters::set_text(&mut t, id, v, text, range)
     {
         *spec = serde_json::to_value(t).unwrap_or_default();
         return;
@@ -1716,6 +1879,9 @@ fn set_look(
             c[..3].copy_from_slice(&n);
         }
     };
+    if what == "color" || what == "alpha" || what == "paint" || what.starts_with('s') && what.contains(':') {
+        l.swatch = None;
+    }
     if let Some((n, what)) = what.strip_prefix('s').and_then(|s| s.split_once(':')) {
         let (Paint::Ramp(r), Ok(n)) = (&mut l.paint, n.parse::<usize>()) else {
             return;
@@ -1878,7 +2044,7 @@ mod tests {
     fn looks_are_set_by_name() {
         let mut o = rect(0.0, 0.0, 20.0, 10.0);
         let set = |o: &mut Object, id: &str, v: f32, t: &str| {
-            set_object(o, id, v, t, t.parse().ok(), p::from_hex(t), &[]);
+            set_object(o, id, v, t, t.parse().ok(), p::from_hex(t), &[], None);
         };
         set(&mut o, "add-stroke", 0.0, "");
         set(&mut o, "k0:width", 0.0, "2.5");

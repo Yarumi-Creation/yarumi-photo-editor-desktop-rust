@@ -78,6 +78,7 @@ const INHERITED: &[&str] = &[
     "font-style",
     "font-weight",
     "letter-spacing",
+    "font-stretch",
     "paint-order",
     "stroke",
     "stroke-dasharray",
@@ -133,7 +134,6 @@ const SILENT: &[&str] = &[
     "requiredExtensions",
     "systemLanguage",
     "xml:space",
-    "font-stretch",
     "font-variant",
     "line-height",
     "word-spacing",
@@ -1629,6 +1629,9 @@ impl<'a, 'i> Reader<'a, 'i> {
                 .filter(|v| *v != "normal")
                 .and_then(|v| self.length(r.node, v, &r.around, 0))
                 .map_or(0.0, |v| (v / size * 1000.0) as f32),
+            stretch: get("font-stretch")
+                .and_then(|v| super::WIDTHS.iter().position(|w| *w == v))
+                .map_or(5, |i| i as u8 + 1),
             along: r.along.clone(),
             ..Default::default()
         }
@@ -1723,5 +1726,8 @@ fn saved_text(n: Node) -> Option<Kind> {
         .filter(|c| c.is_text())
         .filter_map(|c| c.text())
         .collect();
-    (plain(&now) == plain(&s.text)).then(|| serde_json::to_value(s).ok().map(Kind::Text))?
+    // Lines that did not fit into the area were not written.
+    let shown = || text::lines(&s).iter().map(|l| l.text.as_str()).collect::<String>();
+    (plain(&now) == plain(&s.text) || plain(&now) == plain(&shown()))
+        .then(|| serde_json::to_value(s).ok().map(Kind::Text))?
 }
