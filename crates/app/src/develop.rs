@@ -9,9 +9,9 @@ use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 use yarumi_develop::settings::{GROUPS, LOCAL, PROFILES, spec};
 use yarumi_develop::{Geometry, Join, Local, Output, Photo, Settings, Shape};
-use yarumi_document::layer::Source;
+use yarumi_document::layer::{Drawn, Source};
 use yarumi_document::transform::{Mat3, warp};
-use yarumi_document::{Depth, Document, Layer, LayerId, LayerKind, Plane, Rect, TileMap};
+use yarumi_document::{ColorSpace, Depth, Document, Layer, LayerId, LayerKind, Plane, Rect, TileMap};
 use yarumi_formats::color::{Converter, Rendering};
 use yarumi_ui::SideRow;
 
@@ -91,6 +91,8 @@ pub fn photo_document(o: &Opened, path: &Path, settings: Settings, space: Output
                 spec: serde_json::to_value(spec).unwrap_or_default(),
                 xform: Mat3::IDENTITY,
                 stale: true,
+                art: None,
+                drawn: Default::default(),
             },
             tiles: TileMap::default(),
         },
@@ -98,16 +100,32 @@ pub fn photo_document(o: &Opened, path: &Path, settings: Settings, space: Output
     d
 }
 
-type Fresh = (TileMap, Option<(u32, u32)>);
+/// Fresh pixels for a derived layer.
+#[derive(Default)]
+pub struct Fresh {
+    tiles: TileMap,
+    /// Of an uncropped photo result.
+    size: Option<(u32, u32)>,
+    drawn: Drawn,
+}
 
-/// Fresh pixels for a derived layer, and the size of an uncropped photo result.
 pub fn render_layer(doc: &Document, l: &Layer, cache: &Cache, stop: &AtomicBool) -> Result<Option<Fresh>, String> {
-    let LayerKind::Derived { source, .. } = &l.kind else {
+    let LayerKind::Derived { source, tiles } = &l.kind else {
         return Ok(None);
+    };
+    let of = |tiles| Fresh {
+        tiles,
+        ..Default::default()
     };
     if source.kind != PHOTO {
         let clip = doc.canvas().grow(2048).offset(-l.offset.0, -l.offset.1);
-        return yarumi_vector::render(source, clip, doc.depth).map(|t| Some((t, None)));
+        if let Some(art) = &source.art {
+            let c = Converter::new(&ColorSpace::Srgb, &doc.color, Rendering::RelativeColorimetric)
+                .map_err(|e| e.to_string())?;
+            let (tiles, drawn) = yarumi_vector::scene::render(source, art, tiles, clip, doc.depth, &|p| c.pixels(p));
+            return Ok(Some(Fresh { drawn, ..of(tiles) }));
+        }
+        return yarumi_vector::render(source, clip, doc.depth).map(|t| Some(of(t)));
     }
     let s: Spec = serde_json::from_value(source.spec.clone()).map_err(|e| format!("Photo layer: {e}"))?;
     let o = open_photo(cache, &s.path)?;
@@ -119,10 +137,13 @@ pub fn render_layer(doc: &Document, l: &Layer, cache: &Cache, stop: &AtomicBool)
         .pixels(&mut r.data);
     let t = TileMap::from_raster(doc.depth, &r);
     if source.xform == Mat3::IDENTITY {
-        return Ok(Some((t, Some((r.width, r.height)))));
+        return Ok(Some(Fresh {
+            size: Some((r.width, r.height)),
+            ..of(t)
+        }));
     }
     let t = warp(&t, &source.xform, doc.depth, None).ok_or("The photo layer's transform cannot be applied")?;
-    Ok(Some((t, None)))
+    Ok(Some(of(t)))
 }
 
 /// Bring every computed layer up to date, for saving and exporting. Returns what could not be renewed.
@@ -132,7 +153,7 @@ pub fn finish(doc: &mut Document, cache: &Cache) -> Vec<String> {
     for id in ids {
         let Some(l) = doc.layer(id).cloned() else { continue };
         match render_layer(doc, &l, cache, &AtomicBool::new(false)) {
-            Ok(Some((t, size))) => put(doc, id, t, size),
+            Ok(Some(f)) => put(doc, id, f, true),
             Ok(None) => {}
             Err(e) => notes.push(e),
         }
@@ -146,13 +167,14 @@ fn stale(doc: &Document) -> Vec<LayerId> {
     doc.walk().iter().filter(|(_, l)| is(l)).map(|(_, l)| l.id).collect()
 }
 
-fn put(doc: &mut Document, id: LayerId, new: TileMap, size: Option<(u32, u32)>) {
-    if let Some((w, h)) = size.filter(|_| App::photo_only(doc)) {
+fn put(doc: &mut Document, id: LayerId, new: Fresh, last: bool) {
+    if let Some((w, h)) = new.size.filter(|_| App::photo_only(doc)) {
         (doc.width, doc.height) = (w, h);
     }
     if let Some(LayerKind::Derived { source, tiles }) = doc.layer_mut(id).map(|l| &mut l.kind) {
-        *tiles = new;
-        source.stale = false;
+        *tiles = new.tiles;
+        source.drawn = new.drawn;
+        source.stale = !last;
     }
 }
 
@@ -257,14 +279,24 @@ impl App {
                 d.ed.patch(|doc| {
                     for (id, r, was) in list {
                         // Changed again in the meantime? Then another run is on its way.
-                        let same = match (doc.layer(id).map(|l| &l.kind), &was.kind) {
+                        let now = doc.layer(id);
+                        let (same, near) = match (now.map(|l| &l.kind), &was.kind) {
                             (Some(LayerKind::Derived { source: a, .. }), LayerKind::Derived { source: b, .. }) => {
-                                (&a.spec, &a.xform) == (&b.spec, &b.xform)
+                                let art = match (&a.art, &b.art) {
+                                    (Some(x), Some(y)) => Arc::ptr_eq(x, y),
+                                    (x, y) => x.is_none() && y.is_none(),
+                                };
+                                let still = a.xform == b.xform && now.is_some_and(|l| l.offset == was.offset);
+                                (
+                                    (&a.spec, &a.xform) == (&b.spec, &b.xform) && art,
+                                    still && a.art.is_some(),
+                                )
                             }
-                            _ => false,
+                            _ => (false, false),
                         };
                         match r {
-                            Ok(Some((t, size))) if same => put(doc, id, t, size),
+                            // A drawing that is being dragged shows every step that was ready in time.
+                            Ok(Some(f)) if same || near => put(doc, id, f, same),
                             Ok(_) => {}
                             Err(e) => {
                                 if let Some(LayerKind::Derived { source, .. }) = doc.layer_mut(id).map(|l| &mut l.kind)

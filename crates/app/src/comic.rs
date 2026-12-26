@@ -50,6 +50,8 @@ fn derived(name: &str, kind: &str, spec: &impl serde::Serialize, xform: Mat3) ->
         spec: serde_json::to_value(spec).unwrap_or_default(),
         xform,
         stale: true,
+        art: None,
+        drawn: Default::default(),
     };
     let tiles = TileMap::default();
     Layer::new(name, LayerKind::Derived { source, tiles })

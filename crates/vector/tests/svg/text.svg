@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="400" height="200">
+  <text id="hello" x="20" y="50" font-size="32" fill="#333">Hello <tspan font-weight="bold" fill="red">bold</tspan> world</text>
+  <text x="200" y="100" text-anchor="middle" font-family="No Such Font, serif" font-size="24" letter-spacing="2">Middle</text>
+  <text x="380" y="150" text-anchor="end" style="font: italic 20px monospace">End   of
+    line</text>
+</svg>

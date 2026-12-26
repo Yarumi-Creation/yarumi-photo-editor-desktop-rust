@@ -65,12 +65,16 @@ fn convert(f: &Path, own: Option<&Settings>, plan: &Plan, counter: usize) -> Res
     let o = &plan.options;
     let e = |e: yarumi_formats::FormatError| e.to_string();
     let develop = own.is_some() || plan.look.is_some() || yarumi_develop::is_raw(f);
-    let project = f.extension().is_some_and(|x| {
-        let x = x.to_string_lossy().to_lowercase();
-        [yarumi_project::EXTENSION, "svg", "svgz"].contains(&x.as_str())
-    });
+    let kind = f.extension().map(|x| x.to_string_lossy().to_lowercase());
+    let kind = kind.unwrap_or_default();
     let mut info = Default::default();
-    let (r, space, exif, dpi) = if project {
+    let (r, space, exif, dpi) = if kind == "svg" || kind == "svgz" {
+        // Straight to pixels: this also draws filters and patterns, which cannot be edited here.
+        let data = std::fs::read(f).map_err(|e| e.to_string())?;
+        let (r, _) = yarumi_vector::svg::rasterize(&data, None)?;
+        let (r, c) = yarumi_formats::prepare(r, &yarumi_document::ColorSpace::Srgb, o).map_err(e)?;
+        (r, c, None, 96.0)
+    } else if kind == yarumi_project::EXTENSION {
         let cache = Default::default();
         let files::Opened::Doc { mut doc, .. } = files::read(f, false, &cache, plan.space)? else {
             return Err("Not a document".into());

@@ -1,6 +1,6 @@
 # Development status
 
-Version 0.1.0. How to read the last column:
+Version 0.1.0 and what was added since. How to read the last column:
 
 - **window**: done in the real program on Windows 11 (GTX 1080 Ti), driven by script with screenshots looked at
 - **test**: automated tests check the result; they run in CI on Windows, Linux and macOS
@@ -38,7 +38,10 @@ Nobody has used the program for daily work yet.
 | Clone, heal, spot removal, patch, red eye, smudge, warp, blur, sharpen, dodge, burn, sponge, fill from surroundings | test; clone, heal, spot removal, patch, smudge and warp in window |
 | Selections: rectangle, ellipse, lassos, wand, quick selection, colour and brightness range, grow, shrink, border, soften, saved ones | test, partly window |
 | Transform, perspective, crop, straighten, resize, canvas size | test, partly window |
-| Text (also along a shape), shapes, paths, SVG in and out | test, partly window |
+| Text (also along a shape), shapes, paths | test, partly window |
+| Vector Studio: drawing shapes, paths and text; choosing, moving, scaling, turning, copying, grouping; objects panel | test, window |
+| Vector Studio: several fills and strokes, gradients, corners, clipping, order, locking, converting to paths | test, partly window |
+| SVG in, with a list of what was left out or changed; SVG out | test (pictures compared with resvg, written and read again), window |
 | Colour, histogram, navigator, info, channels, colour samples, guides, grid, rulers, soft proof | window or code |
 | Export with sizes, profiles, presets and warnings | test, window |
 | Develop: tone, colour, curves, mixer, grading, detail, optics, geometry, crop, local masks, presets, snapshots, copy and paste | test, partly window |
@@ -60,7 +63,9 @@ Nobody has used the program for daily work yet.
 - Animations have no sound. Lettering in bubbles runs horizontally only.
 - The monitor's profile is not read from the system; choose it in Settings → Colour. HDR screens show normal range.
 - Developing, filters and merging use the processor only.
-- No combining of shapes, no artboards.
+- Vector Studio is at its first stage. Missing so far: editing the points of a finished path, combining shapes, dragging gradients on the
+  canvas, snapping and aligning objects, artboards, symbols, swatches, patterns, tracing pictures, SVG source editing and PDF. Drawings
+  are computed by the processor and kept as pixels until they change.
 - No PSD, HEIF, AVIF or JPEG XL; PDF is written for comics only; see [FORMAT_SUPPORT.md](docs/FORMAT_SUPPORT.md).
 - No lens profiles; corrections are by hand.
 - Selecting a subject, removing a background, denoising or enlarging with AI needs a model you add. None is included.

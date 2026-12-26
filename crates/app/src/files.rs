@@ -13,7 +13,7 @@ use std::sync::Arc;
 use std::time::Duration;
 use yarumi_document::composite::{flatten, flatten_area};
 use yarumi_document::{
-    ColorSpace, Command, Depth, Document, Layer, LayerKind, Plane, Raster, Rect, TileMap, adjust::Cube,
+    ColorSpace, Command, Depth, Document, Layer, LayerKind, Plane, Raster, Rect, TileMap, adjust::Cube, edit,
 };
 use yarumi_formats::color::{Converter, Named, Rendering};
 use yarumi_formats::{ExportOptions, FORMATS};
@@ -24,6 +24,7 @@ type Clip = (Vec<u8>, Raster, ColorSpace, (i32, i32));
 
 #[derive(Default)]
 pub struct State {
+    pub objects: crate::art::State,
     pub last_selection: Option<Plane>,
     /// What the system clipboard got from us, and the same pixels at full depth.
     clip: Option<Clip>,
@@ -84,17 +85,14 @@ pub fn read(path: &Path, photo: bool, cache: &develop::Cache, space: yarumi_deve
         }
         "svg" | "svgz" => {
             let data = std::fs::read(path).map_err(|e| fail(e.to_string()))?;
-            let (_, (w, h)) = yarumi_vector::svg::rasterize(&data, Some(16)).map_err(fail)?;
-            let (layers, notes) = yarumi_vector::svg::import(&data).map_err(fail)?;
-            let mut doc = Document::new((w.ceil() as u32).max(1), (h.ceil() as u32).max(1), Depth::U8);
-            for l in layers {
-                doc.push(l);
-            }
+            let d = yarumi_vector::svg::read(&data).map_err(fail)?;
+            let mut doc = Document::new(d.width, d.height, Depth::U8);
+            doc.push(yarumi_vector::svg::layer(&stem(path), d.art, d.xform));
             Ok(Opened::Doc {
                 doc,
                 name: stem(path),
                 project: false,
-                notes,
+                notes: d.notes.iter().map(|n| n.to_string()).collect(),
             })
         }
         _ if photo || yarumi_develop::is_raw(path) => {
@@ -422,8 +420,18 @@ impl App {
         }
         self.settings.remember(&path);
         self.settings.save(&self.folders);
-        self.set_workspace(if photo { "develop" } else { "edit" });
-        self.set_tool(if photo { "hand" } else { "brush" });
+        let vector = ["svg", "svgz"].contains(&ext(&path).as_str());
+        let (place, tool) = match (photo, vector) {
+            (true, _) => ("develop", "hand"),
+            (_, true) => ("vector", "arrow"),
+            _ => ("edit", "brush"),
+        };
+        self.set_workspace(place);
+        self.set_tool(tool);
+        if vector && !notes.is_empty() {
+            self.list_notes(&format!("{name}: what is different here"), &notes);
+            return self.say(&format!("Opened {name}"));
+        }
         self.say(&if notes.is_empty() {
             format!("Opened {name}")
         } else {
@@ -687,24 +695,40 @@ impl App {
         let mut all: Vec<&str> = pics.iter().map(String::as_str).collect();
         all.extend(["svg", "svgz"]);
         self.pick_files("Place as layer", &[("Pictures", &all)], true, |a, files| {
-            let Some(to) = a.d().map(|d| d.doc().color.clone()) else {
+            let Some((to, canvas)) = a.d().map(|d| (d.doc().color.clone(), d.doc().canvas())) else {
                 return;
             };
             let (cache, space) = (a.dev.cache.clone(), a.settings.photo_space);
             a.job(
                 "Placing",
                 move |_| {
-                    let mut v = Vec::new();
+                    let (mut v, mut notes) = (Vec::new(), Vec::new());
                     for f in files {
                         let mut doc = match read(&f, false, &cache, space)? {
-                            Opened::Doc { doc, .. } | Opened::Photo(doc) => doc,
+                            Opened::Doc { doc, notes: n, .. } => {
+                                notes.extend(n);
+                                doc
+                            }
+                            Opened::Photo(doc) => doc,
                         };
-                        develop::finish(&mut doc, &cache);
                         let vector = ["svg", "svgz"].contains(&ext(&f).as_str());
                         if vector {
-                            v.extend(doc.layers.iter().map(|l| (**l).clone()));
+                            let c = Converter::new(&doc.color, &to, OK).map_err(|e| e.to_string())?;
+                            let shift = (
+                                (canvas.width() - doc.width as i32) / 2,
+                                (canvas.height() - doc.height as i32) / 2,
+                            );
+                            for l in &doc.layers {
+                                let mut l = (**l).clone();
+                                if let LayerKind::Derived { source, .. } = &mut l.kind {
+                                    yarumi_vector::recolor(source, |v| c.color(v));
+                                }
+                                l.offset = shift;
+                                v.push(l);
+                            }
                             continue;
                         }
+                        develop::finish(&mut doc, &cache);
                         let mut r = flatten(&doc);
                         Converter::new(&doc.color, &to, OK)
                             .map_err(|e| e.to_string())?
@@ -712,9 +736,12 @@ impl App {
                         let depth = doc.depth;
                         v.push(Layer::new(stem(&f), LayerKind::Raster(TileMap::from_raster(depth, &r))));
                     }
-                    Ok(v)
+                    Ok((v, notes))
                 },
-                |a, layers| {
+                |a, (layers, notes)| {
+                    if !notes.is_empty() {
+                        a.list_notes("What is different here", &notes);
+                    }
                     let Some(depth) = a.d().map(|d| d.doc().depth) else {
                         return;
                     };
@@ -848,17 +875,44 @@ impl App {
         let Some((doc, name)) = self.d().map(|d| (d.doc().clone(), d.name.clone())) else {
             return;
         };
-        self.pick_target("Export text and shapes", &format!("{name}.svg"), "svg", move |a, f| {
-            let (text, left) = yarumi_vector::svg::export(&doc);
-            match yarumi_formats::write_file(&f, text.as_bytes(), true) {
-                Ok(()) if left.is_empty() => a.say(&format!("Exported {}", f.display())),
-                Ok(()) => a.message(
-                    "Exported without some layers",
-                    &format!("SVG holds only text and shapes. Left out: {}", left.join(", ")),
-                ),
-                Err(e) => a.fail(&e.to_string()),
-            }
+        let v = vec![
+            p::choice("pixels", "Layers of pixels", ["Embed as pictures", "Leave out"], 0),
+            p::choice("letters", "Text", ["Keep as text", "Convert to outlines"], 0),
+            p::tip(
+                p::toggle("editable", "Keep shapes and text editable here", true),
+                "Adds the numbers of stars, corners and text to the file; other programs ignore them",
+            ),
+            p::slider("digits", "Decimals", 3.0, 0.0, 8.0, 3.0, 0),
+            p::note(
+                "SVG has no layer masks, effects or adjustments. Layers with them are embedded as pictures, and a list tells what was left out.",
+            ),
+        ];
+        let d = Dialog::new("Export as SVG", "Export…", v, move |a, v| {
+            let (pixels, outlines, editable) = (v.index("pixels") == 0, v.index("letters") == 1, v.on("editable"));
+            let (digits, doc, cache) = (v.num("digits") as usize, doc.clone(), a.dev.cache.clone());
+            a.pick_target("Export as SVG", &format!("{name}.svg"), "svg", move |a, f| {
+                let to = f.clone();
+                a.job(
+                    "Exporting SVG",
+                    move |_| {
+                        let mut doc = (*doc).clone();
+                        let mut notes = develop::finish(&mut doc, &cache);
+                        let (text, left) = svg_text(&doc, digits, editable, outlines, pixels)?;
+                        notes.extend(left);
+                        yarumi_formats::write_file(&f, text.as_bytes(), true).map_err(|e| e.to_string())?;
+                        Ok(notes)
+                    },
+                    move |a, notes| {
+                        a.say(&format!("Exported {}", to.display()));
+                        if !notes.is_empty() {
+                            a.list_notes("Exported, with these differences", &notes);
+                        }
+                    },
+                );
+            });
+            Ok(())
         });
+        self.show(d);
     }
 
     fn document_info(&mut self) {
@@ -904,7 +958,7 @@ impl App {
 
     // ---- Clipboard ----------------------------------------------------------------------------------------------
 
-    fn board(&mut self) -> Result<&mut arboard::Clipboard, String> {
+    pub fn clipboard(&mut self) -> Result<&mut arboard::Clipboard, String> {
         if self.files.board.is_none() {
             self.files.board =
                 Some(arboard::Clipboard::new().map_err(|e| format!("The clipboard cannot be used: {e}"))?);
@@ -955,7 +1009,9 @@ impl App {
             height: out.height as usize,
             bytes: px.into(),
         };
-        let put = self.board().and_then(|b| b.set_image(img).map_err(|e| e.to_string()));
+        let put = self
+            .clipboard()
+            .and_then(|b| b.set_image(img).map_err(|e| e.to_string()));
         if let Err(e) = put {
             // Copying inside the program still works.
             tracing::warn!("system clipboard: {e}");
@@ -967,7 +1023,7 @@ impl App {
     }
 
     pub fn paste_reference(&mut self) {
-        match self.board().and_then(|b| b.get_image().map_err(|e| e.to_string())) {
+        match self.clipboard().and_then(|b| b.get_image().map_err(|e| e.to_string())) {
             Ok(i) => {
                 let r = crate::colour::raster(i.width as u32, i.height as u32, &i.bytes);
                 self.add_reference("Pasted", &r);
@@ -976,8 +1032,8 @@ impl App {
         }
     }
 
-    fn paste(&mut self, new: bool) {
-        let sys = self.board().and_then(|b| b.get_image().map_err(|e| e.to_string()));
+    pub fn paste(&mut self, new: bool) {
+        let sys = self.clipboard().and_then(|b| b.get_image().map_err(|e| e.to_string()));
         let own = self.files.clip.clone();
         let (mut r, from, at) = match (sys, own) {
             // Our own copy keeps its full depth and place.
@@ -1323,6 +1379,70 @@ impl App {
         let photo = yarumi_develop::is_raw(&f) || self.lib.by_path(&f).is_some();
         self.open_paths(vec![f], photo);
     }
+}
+
+/// The document as SVG with sRGB colours, and what is different in it.
+fn svg_text(
+    doc: &Document,
+    digits: usize,
+    editable: bool,
+    outlines: bool,
+    pixels: bool,
+) -> Result<(String, Vec<String>), String> {
+    let c = Converter::new(&doc.color, &ColorSpace::Srgb, OK).map_err(|e| e.to_string())?;
+    fn recolor(l: &mut Arc<Layer>, c: &Converter) {
+        let one = |v: &mut [f32; 4]| {
+            let n = c.color([v[0], v[1], v[2]]);
+            v[..3].copy_from_slice(&n);
+        };
+        match &mut Arc::make_mut(l).kind {
+            LayerKind::Derived { source, .. } => yarumi_vector::recolor(source, |v| c.color(v)),
+            LayerKind::Fill(v) => one(v),
+            LayerKind::Gradient(g) => {
+                one(&mut g.start);
+                one(&mut g.end);
+            }
+            LayerKind::Group(v) => v.iter_mut().for_each(|l| recolor(l, c)),
+            _ => {}
+        }
+    }
+    let mut plain = doc.clone();
+    plain.layers.iter_mut().for_each(|l| recolor(l, &c));
+    // Pictures come from the layers as they are, one at a time.
+    let picture = |l: &Layer| {
+        let own = doc
+            .layer(l.id)
+            .filter(|l| !matches!(l.kind, LayerKind::Adjustment(_)))?;
+        let mut alone = Document::new(doc.width, doc.height, doc.depth);
+        alone.color = doc.color.clone();
+        alone.layers = vec![Arc::new(Layer {
+            visible: true,
+            clip: false,
+            ..own.clone()
+        })];
+        let area = edit::layer_bounds(own, doc.canvas()).grow(64).intersect(&doc.canvas());
+        if area.is_empty() {
+            return None;
+        }
+        let mut r = flatten_area(&alone, area);
+        c.pixels(&mut r.data);
+        let px: Vec<u8> = r
+            .data
+            .iter()
+            .flat_map(|p| p.map(|v| (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u8))
+            .collect();
+        let png = yarumi_formats::motion::write_png(r.width, r.height, &px).ok()?;
+        Some(yarumi_vector::svg::Pixels { png, area })
+    };
+    Ok(yarumi_vector::svg::write(
+        &plain,
+        &yarumi_vector::svg::Options {
+            digits,
+            editable,
+            outlines,
+            pixels: if pixels { Some(&picture) } else { None },
+        },
+    ))
 }
 
 fn recent_thumb(f: &Path) -> Option<(u32, u32, Vec<u8>)> {

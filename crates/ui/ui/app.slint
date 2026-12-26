@@ -71,6 +71,9 @@ export struct PhotoRow {
     edited: bool,
 }
 
+// An object of a drawing; `kind` is group, shape, path, text or picture.
+export struct ObjectRow { id: int, name: string, kind: string, info: string, level: int, open: bool, visible: bool, locked: bool, selected: bool }
+
 export struct SideRow { id: string, label: string, count: string, level: int, header: bool, selected: bool, icon: string }
 
 export struct BrushRow { id: string, name: string, info: string, picture: image, selected: bool, favourite: bool }
@@ -86,7 +89,7 @@ export struct RecentRow { path: string, name: string, info: string, thumb: image
 export struct DialogInfo { id: string, title: string, ok: string, other: string, cancel: string, danger: bool, busy: bool, width: length, height: length }
 
 export global App {
-    // Workspaces: home, library, develop, edit, paint, convert, settings.
+    // Workspaces: home, library, develop, edit, paint, vector, convert, settings.
     in-out property <string> workspace: "home";
     in property <[Menu]> menus;
     in property <string> status;
@@ -141,6 +144,12 @@ export global App {
     // action, layer id, extra (row index for drops; 1 when Ctrl is held for select)
     callback layer(string, int, int);
     callback layer-name(int, string);
+    in property <[ObjectRow]> objects;
+    in property <[Param]> object-params;
+    in property <string> object-title;
+    // action, object id, extra (row index for drops)
+    callback object(string, int, int);
+    callback object-name(int, string);
     in property <[Param]> layer-params;
     in property <[Param]> properties;
     in property <string> properties-title;

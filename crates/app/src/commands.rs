@@ -32,6 +32,9 @@ pub enum Need {
     Film,
     Pages,
     Lapse,
+    /// Chosen objects in the Vector Studio.
+    Objects,
+    Drawing,
 }
 use Need::*;
 
@@ -62,7 +65,7 @@ pub const COMMANDS: &[Cmd] = cmds! {
         "revert" "Revert to last saved" "" Doc
         "export" "Export…" "Ctrl+Shift+E" Doc
         "export-again" "Export again with the last settings" "Ctrl+Alt+E" Doc
-        "export-svg" "Export text and shapes as SVG…" "" Doc
+        "export-svg" "Export as SVG…" "" Doc
         "" "" "" Nothing
         "merge-hdr" "Merge exposures to HDR…" "" Nothing
         "merge-panorama" "Stitch a panorama…" "" Nothing
@@ -153,6 +156,34 @@ pub const COMMANDS: &[Cmd] = cmds! {
         "layer-flip-v" "Mirror layer upright" "" Layer
         "rasterize" "Rasterize" "" Layer
         "merge-down" "Merge down" "Ctrl+E" Layer
+    }
+    "Object" {
+        "vec-layer" "New drawing" "" Doc
+        "vec-adopt" "Turn layers into objects" "" Layer
+        "" "" "" Nothing
+        "vec-duplicate" "Duplicate objects" "" Objects
+        "vec-delete" "Delete objects" "" Objects
+        "vec-group" "Group objects" "" Objects
+        "vec-ungroup" "Ungroup objects" "" Objects
+        "" "" "" Nothing
+        "vec-front" "Bring to front" "Ctrl+Shift+]" Objects
+        "vec-forward" "Bring forward" "" Objects
+        "vec-backward" "Send backward" "" Objects
+        "vec-back" "Send to back" "Ctrl+Shift+[" Objects
+        "" "" "" Nothing
+        "vec-flip-h" "Mirror objects across" "" Objects
+        "vec-flip-v" "Mirror objects upright" "" Objects
+        "vec-turn-right" "Turn objects right" "" Objects
+        "vec-turn-left" "Turn objects left" "" Objects
+        "" "" "" Nothing
+        "vec-path" "Convert to paths" "Ctrl+Shift+O" Objects
+        "vec-clip" "Clip with the top object" "" Objects
+        "vec-unclip" "Release the clipping" "" Objects
+        "" "" "" Nothing
+        "vec-lock" "Lock objects" "Ctrl+2" Objects
+        "vec-unlock" "Unlock all objects" "Ctrl+Alt+2" Drawing
+        "vec-hide" "Hide objects" "Ctrl+3" Objects
+        "vec-show" "Show all objects" "Ctrl+Alt+3" Drawing
     }
     "Select" {
         "select-all" "All" "Ctrl+A" Doc
@@ -264,6 +295,7 @@ pub const COMMANDS: &[Cmd] = cmds! {
         "ws-develop" "Go to Develop" "F3" Nothing
         "ws-edit" "Go to the Image Studio" "F4" Nothing
         "ws-paint" "Go to the Painting Studio" "F6" Nothing
+        "ws-vector" "Go to the Vector Studio" "F9" Nothing
         "ws-convert" "Go to the converter" "F5" Nothing
 
         "snapshot" "New snapshot" "" Doc
@@ -417,6 +449,7 @@ pub fn menus(a: &App) -> Option<Vec<Menu>> {
         "Image",
         "Adjust",
         "Layer",
+        "Object",
         "Select",
         "Filter",
         "Styles",
@@ -472,8 +505,23 @@ pub fn menus(a: &App) -> Option<Vec<Menu>> {
     })
 }
 
+const SAME_KEYS: [(&str, &str); 6] = [
+    ("vec-duplicate", "layer-copy"),
+    ("vec-delete", "clear"),
+    ("vec-group", "layer-group"),
+    ("vec-ungroup", "layer-ungroup"),
+    ("vec-forward", "layer-up"),
+    ("vec-backward", "layer-down"),
+];
+
 impl App {
     pub fn keys_of(&self, c: &Cmd) -> String {
+        // In the Vector Studio the keys for layers work on objects.
+        if let Some((_, l)) = SAME_KEYS.iter().find(|s| s.0 == c.id)
+            && let Some(l) = COMMANDS.iter().find(|x| x.id == *l)
+        {
+            return self.keys_of(l);
+        }
         self.settings
             .shortcuts
             .get(c.id)
@@ -514,6 +562,9 @@ impl App {
         }
     }
     pub fn can(&self, id: &str) -> bool {
+        if self.takes(id) {
+            return true;
+        }
         let need = COMMANDS.iter().find(|c| c.id == id).map(|c| c.need).unwrap_or_else(|| {
             let prefix = |x: &str| id.starts_with(x);
             if prefix("adjust:") || prefix("model:") || prefix("tool-") {
@@ -541,6 +592,8 @@ impl App {
             Film => d.is_some_and(|d| d.doc().anim.is_some()),
             Pages => d.is_some_and(|d| d.doc().book.is_some()),
             Need::Lapse => self.recorded(),
+            Objects => self.in_vector() && d.is_some_and(|d| !d.objects.is_empty()),
+            Drawing => self.in_vector() && self.board_here().is_some(),
             Several => d.is_some_and(|d| d.selected.len() > 2),
         }
     }
@@ -594,14 +647,24 @@ impl App {
                 return true;
             }
         }
-        if let Some(c) = COMMANDS.iter().find(|c| !c.id.is_empty() && self.keys_of(c) == k) {
+        // The commands that share the keys of others come up only here.
+        let shared = |c: &&Cmd| SAME_KEYS.iter().any(|s| s.0 == c.id);
+        let mut fit = COMMANDS.iter().filter(|c| !c.id.is_empty() && self.keys_of(c) == k);
+        let c = if canvas && self.in_vector() {
+            fit.clone().find(shared).or(fit.next())
+        } else {
+            fit.find(|c| !shared(c))
+        };
+        if let Some(c) = c {
             let id = c.id;
             self.command(id);
             return true;
         }
         if canvas && self.studio() {
             // A letter picks its tool; pressed again, the next one with that letter.
-            let same: Vec<&str> = tools::TOOLS.iter().filter(|t| t.key == k).map(|t| t.id).collect();
+            let ws = self.workspace();
+            let fits = |t: &&tools::Tool| t.key == k && tools::fits(&ws, t.id);
+            let same: Vec<&str> = tools::TOOLS.iter().filter(fits).map(|t| t.id).collect();
             if !same.is_empty() {
                 let i = same
                     .iter()
@@ -656,7 +719,12 @@ impl App {
         }
         // What cannot be used now goes last, what starts with the text first.
         let start = text.trim().to_lowercase();
-        v.sort_by_key(|e| (!e.enabled, !e.label.to_lowercase().starts_with(&start)));
+        let ws = self.workspace();
+        v.sort_by_key(|e| {
+            let label = e.label.to_lowercase();
+            let elsewhere = e.id.strip_prefix("tool-").is_some_and(|t| !tools::fits(&ws, t));
+            (!e.enabled, label != start, !label.starts_with(&start), elsewhere)
+        });
         self.global(|g| panels::sync(&g.get_palette(), v));
     }
     fn palette(&mut self, of: Option<&'static str>) {
@@ -692,11 +760,20 @@ impl App {
             let dev = self.workspace() == "develop";
             if !dev {
                 self.open_studio();
+                if !tools::fits(&self.workspace(), t) {
+                    self.set_workspace(if tools::fits("edit", t) { "edit" } else { "vector" });
+                }
             }
             // The button also puts the tool away again.
             let t = if dev && self.tool.id == t { "hand" } else { t };
             self.set_tool(t);
             return;
+        }
+        if self.takes(id) {
+            return self.edit_objects(id);
+        }
+        if id.starts_with("vec-") {
+            return self.vector_command(id);
         }
         let layer = self.d().and_then(Doc::active);
         match id {
@@ -1762,6 +1839,7 @@ pub fn connect(ui: &yarumi_ui::MainWindow) {
             match scope.as_str() {
                 "layer" => a.layer_param(&id, v, done),
                 "prop" => a.property(&id, v, &t, done),
+                "object" => a.object_param(&id, v, &t, done),
                 "brushes" => a.brush_filter_param(&id, &t),
                 "brush" => a.brush_param(&id, v, &t),
                 "colour" => a.colour_param(&id, v, &t, done),

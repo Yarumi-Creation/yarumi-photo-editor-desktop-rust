@@ -6,6 +6,7 @@
 
 pub mod adjust;
 pub mod anim;
+pub mod art;
 pub mod assist;
 pub mod blend;
 pub mod book;

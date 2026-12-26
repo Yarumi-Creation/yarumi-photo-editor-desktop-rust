@@ -713,7 +713,11 @@ pub fn convert_layers(d: &mut Document, depth: Depth, f: &(dyn Fn([f32; 3]) -> [
         };
         l.fx = None;
         match &mut l.kind {
-            LayerKind::Raster(t) | LayerKind::Derived { tiles: t, .. } => *t = tiles(t),
+            LayerKind::Raster(t) => *t = tiles(t),
+            LayerKind::Derived { source, tiles: t } => {
+                *t = tiles(t);
+                source.drawn = Default::default();
+            }
             LayerKind::Fill(c) => *c = px(*c),
             LayerKind::Gradient(g) => (g.start, g.end) = (px(g.start), px(g.end)),
             LayerKind::Group(c) => c.iter_mut().for_each(|l| go(Arc::make_mut(l), depth, f)),

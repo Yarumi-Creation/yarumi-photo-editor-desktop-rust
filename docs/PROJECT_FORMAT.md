@@ -1,7 +1,10 @@
 # The `.yphoto` project file
 
-A SQLite 3 database. `application_id` is `0x5950484F` ("YPHO") and `user_version` is the format version, now 1. A program must refuse a
+A SQLite 3 database. `application_id` is `0x5950484F` ("YPHO") and `user_version` is the format version, now 2. A program must refuse a
 higher version.
+
+Version 2 added drawings (vector objects). Files of version 1 open as before, and a document without a drawing is still written as
+version 1, so older programs can open it.
 
 - The manifest is one JSON text: the document (size, depth, profile, layers with their settings and recipes, guides, palette, animation, pages, references) and, for each
   layer, mask and selection, the list of its tiles as `[x, y, hash]`.

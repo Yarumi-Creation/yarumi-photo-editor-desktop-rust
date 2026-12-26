@@ -53,6 +53,8 @@ pub fn install(g: &yarumi_ui::App) {
     g.set_layers(m());
     g.set_layer_params(m());
     g.set_properties(m());
+    g.set_objects(m());
+    g.set_object_params(m());
     g.set_history(m());
     g.set_channels(m());
     g.set_snapshots(m());
@@ -99,7 +101,15 @@ pub fn refresh(a: &mut App) {
         a.paint_panels();
     }
     let shown = a.settings.paint_tools.clone();
-    let tool_rows = tools::rows(|t| ws != "paint" || tools::shown_in_paint(&shown, t));
+    let tool_rows = tools::rows(|t| tools::fits(&ws, t) && (ws != "paint" || tools::shown_in_paint(&shown, t)));
+    if ws == "vector" {
+        let (rows, (title, params)) = (a.object_rows(), a.object_params());
+        a.global(|g| {
+            sync(&g.get_objects(), rows);
+            sync(&g.get_object_params(), params);
+            g.set_object_title(title.into());
+        });
+    }
     let layers = if studio { layer_rows(a) } else { Vec::new() };
     let layer_params = if studio { layer_params(a) } else { Vec::new() };
     let (title, props) = if studio { properties(a) } else { Default::default() };
@@ -674,6 +684,71 @@ pub fn font_at(v: f32) -> String {
     }
 }
 
+/// What a text says and how it is set, without its colours.
+pub fn text_params(t: &TextSpec, v: &mut Vec<Param>) {
+    v.push(p::multiline("text", "Text", &t.text));
+    let i = fonts().iter().position(|f| f.eq_ignore_ascii_case(&t.font));
+    if i.is_none() && !t.font.is_empty() {
+        v.push(p::note(&format!(
+            "\"{}\" is not installed; another font is used.",
+            t.font
+        )));
+    }
+    v.push(p::choice("font", "Font", fonts(), i.unwrap_or(0)));
+    let w = WEIGHTS.iter().position(|w| w.1 >= t.weight).unwrap_or(2);
+    v.push(p::choice("weight", "Weight", WEIGHTS.iter().map(|w| w.0), w));
+    v.push(p::toggle("italic", "Italic", t.italic));
+    v.push(p::slider("size", "Size", t.size, 4.0, 500.0, 48.0, 0));
+    v.push(p::choice(
+        "align",
+        "Align",
+        ["Left", "Centre", "Right", "Justify"],
+        t.align as usize,
+    ));
+    v.push(p::slider(
+        "tracking",
+        "Letter spacing",
+        t.tracking,
+        -200.0,
+        1000.0,
+        0.0,
+        0,
+    ));
+    v.push(p::slider("leading", "Line height", t.leading, 0.5, 4.0, 1.2, 2));
+    v.push(p::slider(
+        "wrap",
+        "Wrap width",
+        t.width.unwrap_or(0.0),
+        0.0,
+        4000.0,
+        0.0,
+        0,
+    ));
+}
+
+/// The same back into the text. False when the control was not one of those.
+pub fn set_text(s: &mut TextSpec, what: &str, v: f32, t: &str) -> bool {
+    match what {
+        "text" => s.text = t.into(),
+        "font" => {
+            s.font = if v < 1.0 {
+                String::new()
+            } else {
+                fonts()[(v as usize).min(fonts().len() - 1)].clone()
+            }
+        }
+        "weight" => s.weight = WEIGHTS[(v as usize).min(WEIGHTS.len() - 1)].1,
+        "italic" => s.italic = v > 0.5,
+        "size" => s.size = v,
+        "align" => s.align = [Align::Left, Align::Center, Align::Right, Align::Justify][(v as usize).min(3)],
+        "tracking" => s.tracking = v,
+        "leading" => s.leading = v,
+        "wrap" => s.width = (v >= 1.0).then_some(v),
+        _ => return false,
+    }
+    true
+}
+
 fn properties(a: &App) -> (String, Vec<Param>) {
     let Some(d) = a.d() else { return Default::default() };
     let Some(l) = d.layer() else {
@@ -734,47 +809,18 @@ fn properties(a: &App) -> (String, Vec<Param>) {
                 v.extend(list);
             }
         }
+        LayerKind::Derived { source, .. } if source.art.is_some() => {
+            title = "Drawing".into();
+            let n = source.art.as_ref().map_or(0, |a| a.walk().len());
+            v.push(p::note(&format!("{n} vector objects")));
+            if !a.in_vector() {
+                v.push(p::primary("vector", "Edit in the Vector Studio"));
+            }
+        }
         LayerKind::Derived { source, .. } if source.kind == TEXT => {
             title = "Text".into();
             if let Some(t) = spec::<TextSpec>(source) {
-                v.push(p::multiline("text", "Text", &t.text));
-                let i = fonts().iter().position(|f| f.eq_ignore_ascii_case(&t.font));
-                if i.is_none() && !t.font.is_empty() {
-                    v.push(p::note(&format!(
-                        "\"{}\" is not installed; another font is used.",
-                        t.font
-                    )));
-                }
-                v.push(p::choice("font", "Font", fonts(), i.unwrap_or(0)));
-                let w = WEIGHTS.iter().position(|w| w.1 >= t.weight).unwrap_or(2);
-                v.push(p::choice("weight", "Weight", WEIGHTS.iter().map(|w| w.0), w));
-                v.push(p::toggle("italic", "Italic", t.italic));
-                v.push(p::slider("size", "Size", t.size, 4.0, 500.0, 48.0, 0));
-                v.push(p::choice(
-                    "align",
-                    "Align",
-                    ["Left", "Centre", "Right", "Justify"],
-                    t.align as usize,
-                ));
-                v.push(p::slider(
-                    "tracking",
-                    "Letter spacing",
-                    t.tracking,
-                    -200.0,
-                    1000.0,
-                    0.0,
-                    0,
-                ));
-                v.push(p::slider("leading", "Line height", t.leading, 0.5, 4.0, 1.2, 2));
-                v.push(p::slider(
-                    "wrap",
-                    "Wrap width",
-                    t.width.unwrap_or(0.0),
-                    0.0,
-                    4000.0,
-                    0.0,
-                    0,
-                ));
+                text_params(&t, &mut v);
                 paint_params(a, &mut v, Some(&t.fill), false);
                 stroke_params(a, &mut v, t.stroke.as_ref());
                 if t.along.is_some() {
@@ -1038,6 +1084,7 @@ impl App {
                 }
                 self.set_spec(l.id, source, &s, done);
             }
+            LayerKind::Derived { .. } if id == "vector" => self.set_workspace("vector"),
             LayerKind::Derived { .. } if id == "develop" => self.set_workspace("develop"),
             _ => {}
         }
@@ -1074,21 +1121,7 @@ impl App {
         let Some(mut s) = spec::<TextSpec>(&source) else { return };
         let before = s.clone();
         match what {
-            "text" => s.text = t.into(),
-            "font" => {
-                s.font = if v < 1.0 {
-                    String::new()
-                } else {
-                    fonts()[(v as usize).min(fonts().len() - 1)].clone()
-                }
-            }
-            "weight" => s.weight = WEIGHTS[(v as usize).min(WEIGHTS.len() - 1)].1,
-            "italic" => s.italic = v > 0.5,
-            "size" => s.size = v,
-            "align" => s.align = [Align::Left, Align::Center, Align::Right, Align::Justify][(v as usize).min(3)],
-            "tracking" => s.tracking = v,
-            "leading" => s.leading = v,
-            "wrap" => s.width = (v >= 1.0).then_some(v),
+            _ if set_text(&mut s, what, v, t) => {}
             "along-off" => s.along = None,
             "along" => {
                 let Some(d) = self.d() else { return };

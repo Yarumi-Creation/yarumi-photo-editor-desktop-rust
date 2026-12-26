@@ -86,6 +86,26 @@ pub struct Source {
     /// The pixels no longer match `spec` and `xform` exactly and should be rendered again.
     #[serde(skip)]
     pub stale: bool,
+    /// The objects of a drawing; `spec` is then empty.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub art: Option<Arc<crate::art::Art>>,
+    /// What the renderer keeps about the pixels it made, to draw only what changed next time.
+    #[serde(skip)]
+    pub drawn: Drawn,
+}
+
+#[derive(Clone, Default)]
+pub struct Drawn(pub Option<Arc<dyn std::any::Any + Send + Sync>>);
+/// Two sources are the same whatever was drawn of them.
+impl PartialEq for Drawn {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+impl std::fmt::Debug for Drawn {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str("Drawn")
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -324,6 +344,26 @@ impl Document {
         if let Some(i) = self.book.as_ref().map(|b| b.current) {
             crate::book::go(self, i);
         }
+        fn art(l: &mut Arc<Layer>) {
+            let has = match &l.kind {
+                LayerKind::Derived { source, .. } => source.art.is_some(),
+                LayerKind::Group(_) => true,
+                _ => false,
+            };
+            if !has {
+                return;
+            }
+            match &mut Arc::make_mut(l).kind {
+                LayerKind::Derived { source, .. } => {
+                    if let Some(a) = &mut source.art {
+                        Arc::make_mut(a).repair();
+                    }
+                }
+                LayerKind::Group(c) => c.iter_mut().for_each(art),
+                _ => {}
+            }
+        }
+        self.layers.iter_mut().for_each(art);
         self.assists.retain(crate::assist::Assist::is_sound);
         self.refs.retain(|r| {
             [r.x, r.y, r.scale, r.angle, r.opacity as f64]

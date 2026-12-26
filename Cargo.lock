@@ -7941,10 +7941,16 @@ name = "yarumi-vector"
 version = "0.1.0"
 dependencies = [
  "cosmic-text",
+ "flate2",
+ "image",
  "kurbo",
+ "rayon",
  "resvg",
+ "roxmltree",
  "serde",
  "serde_json",
+ "simplecss",
+ "svgtypes",
  "yarumi-document",
 ]
 

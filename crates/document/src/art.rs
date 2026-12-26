@@ -1,0 +1,829 @@
+//! Vector drawings: the tree of editable objects one layer keeps. Only data and tree operations live here; outlines,
+//! drawing and SVG are in `yarumi-vector`.
+//!
+//! Objects are shared through `Arc`, so a change copies only the objects above it and history stays small.
+//! All lengths are in the drawing's own units; [`crate::layer::Source::xform`] maps them to pixels.
+
+use crate::{BlendMode, Rgba};
+use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
+use std::sync::Arc;
+
+pub type ObjectId = u64;
+/// `[a b c d e f]` as in SVG: `x' = a x + c y + e`, `y' = b x + d y + f`.
+pub type Affine = [f64; 6];
+pub const STILL: Affine = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
+
+/// Groups inside groups deeper than this are refused: project files are JSON, whose reader stops at 128 levels.
+pub const MAX_DEPTH: usize = 32;
+
+fn yes() -> bool {
+    true
+}
+fn one() -> f32 {
+    1.0
+}
+fn is_one(v: &f32) -> bool {
+    *v == 1.0
+}
+fn still() -> Affine {
+    STILL
+}
+fn is_still(a: &Affine) -> bool {
+    *a == STILL
+}
+fn normal() -> BlendMode {
+    BlendMode::Normal
+}
+fn is_normal(b: &BlendMode) -> bool {
+    *b == BlendMode::Normal
+}
+fn is_true(b: &bool) -> bool {
+    *b
+}
+fn is_false(b: &bool) -> bool {
+    !*b
+}
+
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct Art {
+    /// Bottom to top.
+    pub objects: Vec<Arc<Object>>,
+    #[serde(default)]
+    pub next_id: ObjectId,
+    /// How the SVG file this came from described its page, so it can be written the same way.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub page: Option<Page>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Page {
+    /// Attributes of the root element: `width`, `height`, `viewBox` and what else was there.
+    pub attrs: Vec<(String, String)>,
+    /// Canvas and layer transform the attributes stand for; they no longer hold once these change.
+    pub canvas: [u32; 2],
+    pub xform: [f64; 9],
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Object {
+    #[serde(default)]
+    pub id: ObjectId,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub name: String,
+    #[serde(default = "yes", skip_serializing_if = "is_true")]
+    pub visible: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub locked: bool,
+    /// To the coordinates of the object around it.
+    #[serde(default = "still", skip_serializing_if = "is_still")]
+    pub xform: Affine,
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    pub opacity: f32,
+    #[serde(default = "normal", skip_serializing_if = "is_normal")]
+    pub blend: BlendMode,
+    pub kind: Kind,
+    /// Fills and strokes, bottom first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub looks: Vec<Look>,
+    /// Only what lies inside this object's outlines is shown. In this object's own coordinates.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clip: Option<Arc<Object>>,
+    /// Shown as strongly as this is bright.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mask: Option<Arc<Object>>,
+    /// SVG attributes without a meaning here, kept for writing them back.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub attrs: Vec<(String, String)>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum Kind {
+    Group(Vec<Arc<Object>>),
+    Shape(Figure),
+    /// A `yarumi_vector::TextSpec`; its own fill and outline are not used.
+    Text(serde_json::Value),
+    Picture(Picture),
+}
+
+/// An embedded PNG, JPEG, GIF or WebP file, drawn from the origin.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Picture {
+    pub w: f64,
+    pub h: f64,
+    #[serde(with = "base64")]
+    pub data: Arc<Vec<u8>>,
+}
+
+/// A point of a path with its two handles.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Anchor {
+    pub at: [f64; 2],
+    pub before: [f64; 2],
+    pub after: [f64; 2],
+    #[serde(default, skip_serializing_if = "Joint::is_corner")]
+    pub joint: Joint,
+}
+
+/// What a handle does to the one opposite.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum Joint {
+    #[default]
+    Corner,
+    /// Keeps the direction, each handle with its own length.
+    Smooth,
+    /// The same direction and length.
+    Mirrored,
+}
+impl Joint {
+    fn is_corner(&self) -> bool {
+        *self == Joint::Corner
+    }
+}
+
+impl Anchor {
+    pub fn corner(x: f64, y: f64) -> Self {
+        Self {
+            at: [x, y],
+            before: [x, y],
+            after: [x, y],
+            joint: Joint::Corner,
+        }
+    }
+    pub fn map(&self, f: impl Fn([f64; 2]) -> [f64; 2]) -> Self {
+        Self {
+            at: f(self.at),
+            before: f(self.before),
+            after: f(self.after),
+            joint: self.joint,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct Contour {
+    pub nodes: Vec<Anchor>,
+    pub closed: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum CornerKind {
+    Round,
+    /// Cut off straight.
+    Chamfer,
+    /// Rounded inwards.
+    Inverted,
+}
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Corner {
+    pub size: f64,
+    pub kind: CornerKind,
+}
+impl Default for Corner {
+    fn default() -> Self {
+        Self {
+            size: 0.0,
+            kind: CornerKind::Round,
+        }
+    }
+}
+
+/// What an arc's two ends are joined by.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ArcEnds {
+    Open,
+    Chord,
+    Pie,
+}
+
+/// Figures keep their numbers until they are turned into paths on request. They start at the origin.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum Figure {
+    Rect {
+        w: f64,
+        h: f64,
+        /// From the top left clockwise.
+        corners: [Corner; 4],
+    },
+    Ellipse {
+        w: f64,
+        h: f64,
+    },
+    /// Part of an ellipse; degrees, clockwise from the right.
+    Arc {
+        w: f64,
+        h: f64,
+        start: f64,
+        sweep: f64,
+        ends: ArcEnds,
+    },
+    /// `inner` below 1 makes a star.
+    Polygon {
+        r: f64,
+        sides: u32,
+        inner: f64,
+    },
+    Line {
+        x: f64,
+        y: f64,
+    },
+    Spiral {
+        r: f64,
+        inner: f64,
+        turns: f64,
+    },
+    Grid {
+        w: f64,
+        h: f64,
+        columns: u32,
+        rows: u32,
+    },
+    Path(Vec<Contour>),
+}
+
+impl Figure {
+    pub fn label(&self) -> &'static str {
+        match self {
+            Figure::Rect { .. } => "Rectangle",
+            Figure::Ellipse { .. } => "Ellipse",
+            Figure::Arc { .. } => "Arc",
+            Figure::Polygon { inner, .. } if *inner < 0.999 => "Star",
+            Figure::Polygon { .. } => "Polygon",
+            Figure::Line { .. } => "Line",
+            Figure::Spiral { .. } => "Spiral",
+            Figure::Grid { .. } => "Grid",
+            Figure::Path(_) => "Path",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Look {
+    #[serde(default = "yes", skip_serializing_if = "is_true")]
+    pub on: bool,
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    pub opacity: f32,
+    pub paint: Paint,
+    pub place: Place,
+}
+impl Look {
+    pub fn fill(paint: Paint) -> Self {
+        Self {
+            on: true,
+            opacity: 1.0,
+            paint,
+            place: Place::Fill { evenodd: false },
+        }
+    }
+    pub fn stroke(paint: Paint, pen: Pen) -> Self {
+        Self {
+            place: Place::Stroke(pen),
+            ..Self::fill(paint)
+        }
+    }
+    pub fn pen(&self) -> Option<&Pen> {
+        match &self.place {
+            Place::Stroke(p) => Some(p),
+            Place::Fill { .. } => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum Place {
+    Fill {
+        #[serde(default, skip_serializing_if = "is_false")]
+        evenodd: bool,
+    },
+    Stroke(Pen),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum Cap {
+    #[default]
+    Butt,
+    Round,
+    Square,
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum Join {
+    #[default]
+    Miter,
+    Round,
+    Bevel,
+}
+/// Where a stroke lies on a closed outline; open ones are always centred.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum Side {
+    #[default]
+    Center,
+    Inside,
+    Outside,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Pen {
+    pub width: f64,
+    pub cap: Cap,
+    pub join: Join,
+    pub miter: f64,
+    /// Lengths of dashes and gaps in turn; empty for a solid line.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub dash: Vec<f64>,
+    pub dash_offset: f64,
+    pub side: Side,
+    /// The same width on the page however the object is scaled.
+    #[serde(skip_serializing_if = "is_false")]
+    pub fixed: bool,
+}
+impl Default for Pen {
+    fn default() -> Self {
+        Self {
+            width: 1.0,
+            cap: Cap::Butt,
+            join: Join::Miter,
+            miter: 4.0,
+            dash: Vec::new(),
+            dash_offset: 0.0,
+            side: Side::Center,
+            fixed: false,
+        }
+    }
+}
+
+/// Colours are straight RGBA in the document's own colour space.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum Paint {
+    Flat(Rgba),
+    Ramp(Ramp),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum RampKind {
+    /// From x = 0 to x = 1.
+    Linear,
+    /// From the origin to the circle with radius 1.
+    Radial,
+    /// Once around the origin, clockwise from the right.
+    Conic,
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum Spread {
+    #[default]
+    Pad,
+    Repeat,
+    Reflect,
+}
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Stop {
+    pub at: f32,
+    pub color: Rgba,
+}
+
+/// A gradient drawn in a unit space and placed in the object by `xform`, which also makes ellipses.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Ramp {
+    pub kind: RampKind,
+    /// At least one, in rising order.
+    pub stops: Vec<Stop>,
+    #[serde(default)]
+    pub spread: Spread,
+    pub xform: Affine,
+    /// Where a radial gradient starts, in unit space.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub focus: Option<[f64; 2]>,
+}
+
+impl Ramp {
+    /// Between two points of the object.
+    pub fn between(a: [f64; 2], b: [f64; 2], stops: Vec<Stop>) -> Self {
+        let d = [b[0] - a[0], b[1] - a[1]];
+        Self {
+            kind: RampKind::Linear,
+            stops,
+            spread: Spread::Pad,
+            xform: [d[0], d[1], -d[1], d[0], a[0], a[1]],
+            focus: None,
+        }
+    }
+    /// The colour at a point in unit space.
+    pub fn eval(&self, x: f64, y: f64) -> Rgba {
+        let t = match self.kind {
+            RampKind::Linear => x,
+            RampKind::Conic => (y.atan2(x) / std::f64::consts::TAU).rem_euclid(1.0),
+            RampKind::Radial => match self.focus {
+                None => x.hypot(y),
+                Some(f) => {
+                    // Along the ray from the focus through the point to the unit circle.
+                    let (dx, dy) = (x - f[0], y - f[1]);
+                    let a = dx * dx + dy * dy;
+                    let b = f[0] * dx + f[1] * dy;
+                    let c = f[0] * f[0] + f[1] * f[1] - 1.0;
+                    let k = (-b + (b * b - a * c).max(0.0).sqrt()) / a.max(1e-30);
+                    if k > 0.0 { 1.0 / k } else { 0.0 }
+                }
+            },
+        };
+        self.color(t)
+    }
+    pub fn color(&self, t: f64) -> Rgba {
+        let t = match self.spread {
+            Spread::Pad => t.clamp(0.0, 1.0),
+            Spread::Repeat => t.rem_euclid(1.0),
+            Spread::Reflect => {
+                let r = t.rem_euclid(2.0);
+                if r > 1.0 { 2.0 - r } else { r }
+            }
+        } as f32;
+        let Some(first) = self.stops.first() else {
+            return [0.0; 4];
+        };
+        let i = self.stops.partition_point(|s| s.at <= t);
+        if i == 0 {
+            return first.color;
+        }
+        let a = self.stops[i - 1];
+        let Some(b) = self.stops.get(i) else { return a.color };
+        let k = (t - a.at) / (b.at - a.at).max(1e-9);
+        std::array::from_fn(|n| a.color[n] + (b.color[n] - a.color[n]) * k)
+    }
+}
+
+impl Object {
+    pub fn new(kind: Kind) -> Self {
+        Self {
+            id: 0,
+            name: String::new(),
+            visible: true,
+            locked: false,
+            xform: STILL,
+            opacity: 1.0,
+            blend: BlendMode::Normal,
+            kind,
+            looks: Vec::new(),
+            clip: None,
+            mask: None,
+            attrs: Vec::new(),
+        }
+    }
+    pub fn label(&self) -> &'static str {
+        match &self.kind {
+            Kind::Group(_) => "Group",
+            Kind::Shape(f) => f.label(),
+            Kind::Text(_) => "Text",
+            Kind::Picture(_) => "Picture",
+        }
+    }
+    pub fn children(&self) -> &[Arc<Object>] {
+        if let Kind::Group(c) = &self.kind { c } else { &[] }
+    }
+    /// Change every colour in the object and what belongs to it.
+    pub fn recolor(&mut self, f: &impl Fn([f32; 3]) -> [f32; 3]) {
+        let one = |c: &mut Rgba| {
+            let n = f([c[0], c[1], c[2]]);
+            c[..3].copy_from_slice(&n);
+        };
+        for l in &mut self.looks {
+            match &mut l.paint {
+                Paint::Flat(c) => one(c),
+                Paint::Ramp(r) => r.stops.iter_mut().for_each(|s| one(&mut s.color)),
+            }
+        }
+        // A mask's brightness is a number, not a colour that is seen: it stays.
+        if let Kind::Group(c) = &mut self.kind {
+            c.iter_mut().for_each(|o| Arc::make_mut(o).recolor(f));
+        }
+    }
+    fn sound(&self, depth: usize) -> bool {
+        self.alone(depth) && self.children().iter().all(|o| o.sound(depth + 1))
+    }
+    /// The same without looking at what a group holds.
+    fn alone(&self, depth: usize) -> bool {
+        let ok = |v: &[f64]| v.iter().all(|v| v.is_finite() && v.abs() < 1e12);
+        let ramp = |p: &Paint| match p {
+            Paint::Flat(c) => c.iter().all(|v| v.is_finite()),
+            Paint::Ramp(r) => {
+                !r.stops.is_empty()
+                    && ok(&r.xform)
+                    && r.stops
+                        .iter()
+                        .all(|s| s.at.is_finite() && s.color.iter().all(|v| v.is_finite()))
+                    && r.stops.is_sorted_by(|a, b| a.at <= b.at)
+                    && r.focus.is_none_or(|f| ok(&f))
+            }
+        };
+        let pen = |l: &Look| {
+            l.pen().is_none_or(|p| {
+                ok(&[p.width, p.miter, p.dash_offset])
+                    && p.width >= 0.0
+                    && ok(&p.dash)
+                    && p.dash.iter().all(|d| *d >= 0.0)
+            })
+        };
+        let figure = |f: &Figure| match f {
+            Figure::Rect { w, h, corners } => ok(&[*w, *h]) && corners.iter().all(|c| ok(&[c.size])),
+            Figure::Ellipse { w, h } => ok(&[*w, *h]),
+            Figure::Grid { w, h, columns, rows } => ok(&[*w, *h]) && *columns <= 1000 && *rows <= 1000,
+            Figure::Arc { w, h, start, sweep, .. } => ok(&[*w, *h, *start, *sweep]),
+            Figure::Polygon { r, sides, inner } => ok(&[*r, *inner]) && (3..=1000).contains(sides),
+            Figure::Line { x, y } => ok(&[*x, *y]),
+            Figure::Spiral { r, inner, turns } => ok(&[*r, *inner, *turns]) && turns.abs() <= 1000.0,
+            Figure::Path(c) => c
+                .iter()
+                .flat_map(|c| &c.nodes)
+                .all(|n| ok(&n.at) && ok(&n.before) && ok(&n.after)),
+        };
+        depth < MAX_DEPTH
+            && ok(&self.xform)
+            && self.opacity.is_finite()
+            && self
+                .looks
+                .iter()
+                .all(|l| l.opacity.is_finite() && ramp(&l.paint) && pen(l))
+            && self.clip.iter().chain(&self.mask).all(|o| o.sound(depth + 1))
+            && match &self.kind {
+                Kind::Group(_) => true,
+                Kind::Shape(f) => figure(f),
+                Kind::Text(_) => true,
+                Kind::Picture(p) => ok(&[p.w, p.h]),
+            }
+    }
+}
+
+impl Art {
+    /// Whether a drawing read from a file holds only values that can be worked with.
+    pub fn is_sound(&self) -> bool {
+        self.objects.iter().all(|o| o.sound(0))
+    }
+    /// Drop what cannot be worked with and make sure every number is used once.
+    pub fn repair(&mut self) {
+        // Leaves room to count on without overflowing.
+        const LAST: ObjectId = 1 << 52;
+        fn go(list: &mut Vec<Arc<Object>>, depth: usize, seen: &mut HashSet<ObjectId>, next: &mut ObjectId) {
+            list.retain(|o| o.alone(depth));
+            for o in list {
+                if o.id == 0 || o.id > LAST || !seen.insert(o.id) {
+                    *next += 1;
+                    Arc::make_mut(o).id = *next;
+                    seen.insert(*next);
+                }
+                if !o.children().is_empty()
+                    && let Kind::Group(c) = &mut Arc::make_mut(o).kind
+                {
+                    go(c, depth + 1, seen, next);
+                }
+            }
+        }
+        let used = self.walk().into_iter().map(|(_, o)| o.id).filter(|i| *i <= LAST);
+        let mut next = used.max().unwrap_or(0).max(self.next_id.min(LAST));
+        go(&mut self.objects, 0, &mut HashSet::new(), &mut next);
+        self.next_id = next;
+    }
+    /// Give an object and everything in it new numbers.
+    pub fn number(&mut self, o: &mut Object) {
+        self.next_id += 1;
+        o.id = self.next_id;
+        if let Kind::Group(c) = &mut o.kind {
+            c.iter_mut().for_each(|c| self.number(Arc::make_mut(c)));
+        }
+    }
+    /// Put an object on top of the drawing, or on top of a group.
+    pub fn add(&mut self, mut o: Object, into: Option<ObjectId>) -> ObjectId {
+        self.number(&mut o);
+        let id = o.id;
+        let o = Arc::new(o);
+        match into.and_then(|g| self.get_mut(g)).map(|g| &mut g.kind) {
+            Some(Kind::Group(c)) => c.push(o),
+            _ => self.objects.push(o),
+        }
+        id
+    }
+    /// Where an object is: the groups around it, outermost first, and itself.
+    pub fn trail(&self, id: ObjectId) -> Vec<&Arc<Object>> {
+        fn go<'a>(list: &'a [Arc<Object>], id: ObjectId, out: &mut Vec<&'a Arc<Object>>) -> bool {
+            list.iter().any(|o| {
+                out.push(o);
+                let found = o.id == id || go(o.children(), id, out);
+                if !found {
+                    out.pop();
+                }
+                found
+            })
+        }
+        let mut out = Vec::new();
+        go(&self.objects, id, &mut out);
+        out
+    }
+    pub fn get(&self, id: ObjectId) -> Option<&Arc<Object>> {
+        self.trail(id).pop()
+    }
+    /// The list an object is in, and its place there. Copies only the groups on the way.
+    pub fn siblings_mut(&mut self, id: ObjectId) -> Option<(&mut Vec<Arc<Object>>, usize)> {
+        let trail: Vec<ObjectId> = self.trail(id).iter().map(|o| o.id).collect();
+        let (_, groups) = trail.split_last()?;
+        let mut list = &mut self.objects;
+        for g in groups {
+            let i = list.iter().position(|o| o.id == *g)?;
+            let Kind::Group(c) = &mut Arc::make_mut(&mut list[i]).kind else {
+                return None;
+            };
+            list = c;
+        }
+        let i = list.iter().position(|o| o.id == id)?;
+        Some((list, i))
+    }
+    pub fn get_mut(&mut self, id: ObjectId) -> Option<&mut Object> {
+        let (list, i) = self.siblings_mut(id)?;
+        Some(Arc::make_mut(&mut list[i]))
+    }
+    pub fn remove(&mut self, id: ObjectId) -> Option<Arc<Object>> {
+        let (list, i) = self.siblings_mut(id)?;
+        Some(list.remove(i))
+    }
+    /// Every object, top first, with its nesting level.
+    pub fn walk(&self) -> Vec<(usize, &Arc<Object>)> {
+        fn go<'a>(list: &'a [Arc<Object>], level: usize, out: &mut Vec<(usize, &'a Arc<Object>)>) {
+            for o in list.iter().rev() {
+                out.push((level, o));
+                go(o.children(), level + 1, out);
+            }
+        }
+        let mut out = Vec::new();
+        go(&self.objects, 0, &mut out);
+        out
+    }
+    /// Objects from a list, in drawing order, without those inside another of the list.
+    pub fn outermost(&self, ids: &[ObjectId]) -> Vec<ObjectId> {
+        fn go(list: &[Arc<Object>], ids: &[ObjectId], out: &mut Vec<ObjectId>) {
+            for o in list {
+                if ids.contains(&o.id) {
+                    out.push(o.id);
+                } else {
+                    go(o.children(), ids, out);
+                }
+            }
+        }
+        let mut out = Vec::new();
+        go(&self.objects, ids, &mut out);
+        out
+    }
+    /// Put objects into a new group where the topmost of them was. They must be in the same group, or lie freely.
+    pub fn group(&mut self, ids: &[ObjectId]) -> Option<ObjectId> {
+        let ids = self.outermost(ids);
+        let top = *ids.last()?;
+        let parent = |a: &Art, id| a.trail(id).iter().rev().nth(1).map(|o| o.id);
+        let home = parent(self, top);
+        if ids.iter().any(|i| parent(self, *i) != home) {
+            return None;
+        }
+        self.next_id += 1;
+        let id = self.next_id;
+        let (list, _) = self.siblings_mut(top)?;
+        let at = list.iter().position(|o| o.id == top)? + 1 - ids.len();
+        let (inside, rest): (Vec<_>, Vec<_>) = std::mem::take(list).into_iter().partition(|o| ids.contains(&o.id));
+        *list = rest;
+        let mut g = Object::new(Kind::Group(inside));
+        g.id = id;
+        list.insert(at, Arc::new(g));
+        Some(id)
+    }
+}
+
+/// Numbers in JSON would make embedded files four times as large.
+mod base64 {
+    use serde::{Deserialize, Deserializer, Serializer};
+    use std::sync::Arc;
+    pub fn serialize<S: Serializer>(v: &Arc<Vec<u8>>, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_str(&super::to_base64(v))
+    }
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Arc<Vec<u8>>, D::Error> {
+        let s = String::deserialize(d)?;
+        super::from_base64(&s)
+            .map(Arc::new)
+            .ok_or_else(|| serde::de::Error::custom("not base64"))
+    }
+}
+
+const DIGITS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+pub fn to_base64(v: &[u8]) -> String {
+    let mut out = String::with_capacity(v.len().div_ceil(3) * 4);
+    for c in v.chunks(3) {
+        let n = c.iter().fold(0u32, |n, b| n << 8 | *b as u32) << (8 * (3 - c.len()));
+        for i in 0..4 {
+            out.push(if i <= c.len() {
+                DIGITS[(n >> (18 - 6 * i) & 63) as usize] as char
+            } else {
+                '='
+            });
+        }
+    }
+    out
+}
+/// Skips white space, as in data URLs.
+pub fn from_base64(s: &str) -> Option<Vec<u8>> {
+    let (mut out, mut n, mut bits) = (Vec::with_capacity(s.len() / 4 * 3), 0u32, 0);
+    for b in s.bytes().filter(|b| !b.is_ascii_whitespace()) {
+        let v = match b {
+            b'A'..=b'Z' => b - b'A',
+            b'a'..=b'z' => b - b'a' + 26,
+            b'0'..=b'9' => b - b'0' + 52,
+            b'+' => 62,
+            b'/' => 63,
+            b'=' => break,
+            _ => return None,
+        };
+        n = n << 6 | v as u32;
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push((n >> bits) as u8);
+            n &= (1 << bits) - 1;
+        }
+    }
+    Some(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn dot(name: &str) -> Object {
+        Object {
+            name: name.into(),
+            ..Object::new(Kind::Shape(Figure::Ellipse { w: 1.0, h: 1.0 }))
+        }
+    }
+    fn names(a: &Art) -> String {
+        let v: Vec<_> = a
+            .walk()
+            .iter()
+            .map(|(n, o)| format!("{n}{}", if o.name.is_empty() { "g" } else { &o.name }))
+            .collect();
+        v.join(" ")
+    }
+
+    #[test]
+    fn groups_keep_order_and_share_what_did_not_change() {
+        let mut a = Art::default();
+        let ids: Vec<_> = ["a", "b", "c", "d"].iter().map(|n| a.add(dot(n), None)).collect();
+        let before = a.clone();
+        let g = a.group(&[ids[2], ids[0]]).unwrap();
+        assert_eq!(names(&a), "0d 0g 1c 1a 0b");
+        assert!(Arc::ptr_eq(a.get(ids[0]).unwrap(), before.get(ids[0]).unwrap()));
+        // Objects of different groups cannot be grouped, an object inside a listed one is part of it.
+        assert_eq!(a.group(&[ids[0], ids[1]]), None);
+        assert_eq!(a.outermost(&[ids[0], g, ids[3]]), [g, ids[3]]);
+        let e = a.add(dot("e"), Some(g));
+        assert_eq!(a.trail(e).iter().map(|o| o.id).collect::<Vec<_>>(), [g, e]);
+        a.get_mut(ids[0]).unwrap().name = "x".into();
+        assert_eq!(names(&a), "0d 0g 1e 1c 1x 0b");
+        assert!(a.remove(g).is_some() && a.get(e).is_none());
+    }
+
+    #[test]
+    fn drawings_survive_json_and_bad_numbers_are_found() {
+        let mut a = Art::default();
+        let mut o = Object::new(Kind::Picture(Picture {
+            w: 3.0,
+            h: 2.0,
+            data: Arc::new((0..=255).collect()),
+        }));
+        o.looks
+            .push(Look::stroke(Paint::Flat([0.1, 0.2, 0.3, 0.4]), Pen::default()));
+        a.add(o, None);
+        let back: Art = serde_json::from_str(&serde_json::to_string(&a).unwrap()).unwrap();
+        assert_eq!(a, back);
+        assert!(a.is_sound());
+        a.get_mut(1).unwrap().xform[4] = f64::NAN;
+        assert!(!a.is_sound());
+        for n in 0..5 {
+            let v: Vec<u8> = (0..n).collect();
+            assert_eq!(from_base64(&to_base64(&v)), Some(v));
+        }
+        let mut deep = dot("x");
+        for _ in 0..MAX_DEPTH {
+            deep = Object::new(Kind::Group(vec![Arc::new(deep)]));
+        }
+        assert!(
+            !Art {
+                objects: vec![Arc::new(deep)],
+                ..Default::default()
+            }
+            .is_sound()
+        );
+    }
+
+    #[test]
+    fn gradients_follow_their_stops() {
+        let s = |at, v| Stop { at, color: [v; 4] };
+        let mut r = Ramp::between([10.0, 0.0], [20.0, 0.0], vec![s(0.0, 0.0), s(0.5, 1.0), s(1.0, 0.5)]);
+        assert_eq!([r.color(0.25)[0], r.color(0.75)[0], r.color(3.0)[0]], [0.5, 0.75, 0.5]);
+        r.spread = Spread::Reflect;
+        assert_eq!(r.color(1.75)[0], 0.5);
+        r.kind = RampKind::Radial;
+        assert_eq!(r.eval(0.0, 0.5)[0], 1.0);
+        r.focus = Some([0.5, 0.0]);
+        assert_eq!((r.eval(0.5, 0.0)[0], r.eval(0.75, 0.0)[0]), (0.0, 1.0));
+    }
+}

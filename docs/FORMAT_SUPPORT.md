@@ -12,7 +12,7 @@
 | GIF | first frame | 8 bit, one frame | on or off | no | no |
 | PPM, PGM, PBM | yes | 8, 16 bit | no | no | no |
 | DDS | yes | no | yes | no | no |
-| SVG | layers of shapes and text | shapes and text | yes | sRGB | no |
+| SVG | editable objects, see [VECTOR.md](VECTOR.md) | objects and text | yes | sRGB | no |
 | Camera RAW | see [RAW_SUPPORT.md](RAW_SUPPORT.md) | never | no | | |
 | `.yphoto` | yes | yes | everything | yes | yes |
 

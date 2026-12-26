@@ -2,6 +2,9 @@
 //! antialiased polygon code, so they stay sharp under any transform.
 
 pub mod comic;
+pub mod geometry;
+pub use kurbo;
+pub mod scene;
 pub mod shape;
 pub mod svg;
 pub mod text;
@@ -16,6 +19,8 @@ use yarumi_document::{Depth, Plane, Rect, Rgba, TILE, TileMap, blend, select, ti
 
 pub const TEXT: &str = "text";
 pub const SHAPE: &str = "shape";
+/// A drawing with any number of objects, in `Source::art`.
+pub const ART: &str = "art";
 
 /// What a closed outline is filled with. Colours are straight RGBA in the document's own colour space.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -76,6 +81,11 @@ pub fn flatten(p: &BezPath, m: &Mat3) -> Vec<Vec<[f32; 2]>> {
             let q = at(q.x, q.y);
             if let Some(l) = out.last_mut() {
                 l.push([q.0 as f32, q.1 as f32]);
+            }
+        }
+        PathEl::ClosePath => {
+            if let Some(l) = out.last_mut() {
+                l.push(l[0]);
             }
         }
         _ => {}
@@ -162,6 +172,21 @@ fn draw(parts: &[Part], depth: Depth) -> TileMap {
     out
 }
 
+/// What a text or shape layer says about itself.
+pub enum Outlined {
+    Shape(ShapeSpec),
+    Text(TextSpec),
+}
+impl Outlined {
+    pub fn of(s: &Source) -> Option<Self> {
+        match s.kind.as_str() {
+            SHAPE => serde_json::from_value(s.spec.clone()).ok().map(Self::Shape),
+            TEXT => serde_json::from_value(s.spec.clone()).ok().map(Self::Text),
+            _ => None,
+        }
+    }
+}
+
 /// Draw a text or shape layer. `clip` limits the work to the canvas and some room around it.
 pub fn render(source: &Source, clip: Rect, depth: Depth) -> Result<TileMap, String> {
     if let Some(r) = comic::render(source, clip, depth) {
@@ -242,6 +267,13 @@ pub fn recolor(source: &mut Source, f: impl Fn([f32; 3]) -> [f32; 3]) {
     } else {
         comic::recolor(source, &one);
     }
+    if let Some(a) = &mut source.art {
+        let a = std::sync::Arc::make_mut(a);
+        a.objects
+            .iter_mut()
+            .for_each(|o| std::sync::Arc::make_mut(o).recolor(&f));
+        source.drawn = Default::default();
+    }
 }
 
 /// The outline of a text or shape layer in canvas coordinates (selections, vector masks, SVG).
@@ -264,6 +296,8 @@ mod tests {
             spec: serde_json::to_value(spec).unwrap(),
             xform: Mat3::translate(20.0, 30.0),
             stale: false,
+            art: None,
+            drawn: Default::default(),
         }
     }
 
@@ -384,34 +418,5 @@ mod tests {
         spec.along = Some("M 0 200 A 200 200 0 0 1 400 200".into());
         let b = text::outlines(&spec).path.bounding_box();
         assert!(b.y0 < 150.0 && b.height() > 60.0, "{b:?}");
-    }
-
-    #[test]
-    fn svg_round_trip() {
-        let mut d = yarumi_document::Document::new(200, 100, Depth::U8);
-        let s = ShapeSpec {
-            figure: Figure::Rect {
-                w: 50.0,
-                h: 40.0,
-                radius: 0.0,
-            },
-            fill: Some(Paint::Solid([1.0, 0.0, 0.0, 1.0])),
-            stroke: None,
-            evenodd: false,
-        };
-        let src = source(SHAPE, s);
-        let tiles = render(&src, d.canvas(), Depth::U8).unwrap();
-        d.push(yarumi_document::Layer::new(
-            "r",
-            yarumi_document::LayerKind::Derived { source: src, tiles },
-        ));
-        let (text, left_out) = svg::export(&d);
-        assert!(left_out.is_empty());
-        let (r, _) = svg::rasterize(text.as_bytes(), None).unwrap();
-        assert_eq!((r.width, r.height), (200, 100));
-        assert_eq!(r.data[50 * 200 + 40], [1.0, 0.0, 0.0, 1.0]);
-        assert_eq!(r.data[5][3], 0.0);
-        let (layers, notes) = svg::import(text.as_bytes()).unwrap();
-        assert_eq!((layers.len(), notes.len()), (1, 0));
     }
 }

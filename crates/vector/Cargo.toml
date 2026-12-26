@@ -9,10 +9,16 @@ license.workspace = true
 [dependencies]
 yarumi-document.workspace = true
 cosmic-text.workspace = true
+flate2.workspace = true
+image.workspace = true
 kurbo.workspace = true
+rayon.workspace = true
 resvg.workspace = true
+roxmltree.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+simplecss.workspace = true
+svgtypes.workspace = true
 
 [lints]
 workspace = true

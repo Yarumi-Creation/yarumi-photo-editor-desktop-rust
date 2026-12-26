@@ -15,7 +15,14 @@ use yarumi_document::{Document, Layer, LayerKind, Plane, Tile, TileCoord, TileMa
 
 pub const EXTENSION: &str = "yphoto";
 /// Raised when older versions could no longer read the file correctly.
-pub const VERSION: i32 = 1;
+///
+/// 1: up to 0.1.0. 2: vector drawings. Nothing that version 1 holds has changed its meaning, so its files need no
+/// conversion, and documents without drawings are still written as version 1 for the older program.
+pub const VERSION: i32 = 2;
+fn version_for(d: &Document) -> i32 {
+    let drawing = |l: &Layer| matches!(&l.kind, LayerKind::Derived { source, .. } if source.art.is_some());
+    if d.stored().iter().any(|l| drawing(l)) { 2 } else { 1 }
+}
 /// "YPHO", stored in the SQLite header.
 const APP_ID: i32 = 0x5950_484F;
 
@@ -139,8 +146,9 @@ impl Saver {
         // One file on disk with a rollback journal beside it only while saving.
         db.execute_batch("PRAGMA journal_mode = DELETE; PRAGMA synchronous = FULL;")?;
         let tx = db.transaction()?;
+        let version = version_for(doc);
         tx.execute_batch(&format!(
-            "PRAGMA application_id = {APP_ID}; PRAGMA user_version = {VERSION};
+            "PRAGMA application_id = {APP_ID}; PRAGMA user_version = {version};
              CREATE TABLE IF NOT EXISTS manifest (id INTEGER PRIMARY KEY CHECK (id = 1), json TEXT NOT NULL);
              CREATE TABLE IF NOT EXISTS tile (hash BLOB PRIMARY KEY, data BLOB NOT NULL) WITHOUT ROWID;"
         ))?;
@@ -554,5 +562,52 @@ mod tests {
             .execute_batch("CREATE TABLE x(y)")
             .unwrap();
         assert!(Saver::default().save(&sample(Depth::U8), &other).is_err());
+    }
+
+    /// A file written by 0.1.0 itself.
+    #[test]
+    fn files_of_version_1_open_as_they_were() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("a.yphoto");
+        std::fs::write(&p, include_bytes!("../tests/version1.yphoto")).unwrap();
+        let d = load(&p).unwrap();
+        assert_eq!((d.width, d.height, d.layers.len()), (90, 60, 2));
+        let LayerKind::Derived { source, .. } = &d.layers[1].kind else {
+            panic!("not a shape")
+        };
+        assert_eq!(source.kind, "shape");
+        assert_eq!(source.spec["figure"]["Rect"]["w"], 40.0);
+        assert!(source.art.is_none());
+        assert_eq!(flatten(&d).data[20 * 90 + 20], [1.0, 128.0 / 255.0, 0.0, 1.0]);
+        // Written again without a drawing it is still a file the older program opens.
+        Saver::default().save(&d, &p).unwrap();
+        let version = |p: &Path| -> i32 {
+            Connection::open(p)
+                .unwrap()
+                .query_row("PRAGMA user_version", [], |r| r.get(0))
+                .unwrap()
+        };
+        assert_eq!(version(&p), 1);
+        let mut d = d;
+        let mut a = art::Art::default();
+        let mut o = art::Object::new(art::Kind::Shape(art::Figure::Ellipse { w: 30.0, h: 20.0 }));
+        o.looks.push(art::Look::fill(art::Paint::Flat([0.0, 0.0, 1.0, 1.0])));
+        a.add(o.clone(), None);
+        // Damaged numbers and an object that cannot be drawn.
+        let twice = a.objects[0].clone();
+        a.objects.push(twice);
+        o.xform[0] = 1e300;
+        a.objects.push(Arc::new(o));
+        if let LayerKind::Derived { source, .. } = &mut Arc::make_mut(&mut d.layers[1]).kind {
+            source.art = Some(Arc::new(a));
+        }
+        Saver::default().save(&d, &p).unwrap();
+        assert_eq!(version(&p), 2);
+        let back = load(&p).unwrap();
+        let LayerKind::Derived { source, .. } = &back.layers[1].kind else {
+            panic!("not a drawing")
+        };
+        let ids: Vec<_> = source.art.as_ref().unwrap().objects.iter().map(|o| o.id).collect();
+        assert_eq!(ids, [1, 2]);
     }
 }

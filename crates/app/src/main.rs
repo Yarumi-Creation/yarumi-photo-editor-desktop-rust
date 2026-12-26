@@ -1,6 +1,7 @@
 //! Yarumi Photo: start-up and wiring of the window to the application state.
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
+mod art;
 mod board;
 mod brushes;
 mod colour;
@@ -135,6 +136,8 @@ fn connect(ui: &MainWindow) {
     g.on_close_tab(|i| with(|a| a.close(i as usize)));
     g.on_select_tool(|t| with(|a| a.set_tool(&t)));
     g.on_layer(|what, id, extra| with(|a| a.layer_action(&what, id, extra)));
+    g.on_object(|what, id, extra| with(|a| a.object_action(&what, id, extra)));
+    g.on_object_name(|id, t| with(|a| a.rename_object(id, &t)));
     g.on_layer_name(|id, t| {
         with(|a| {
             if !t.trim().is_empty() {

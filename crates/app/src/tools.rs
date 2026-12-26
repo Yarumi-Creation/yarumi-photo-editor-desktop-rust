@@ -45,6 +45,7 @@ macro_rules! t {
 
 pub const TOOLS: &[Tool] = &[
     t!("move" "Move" "V" "M 8 1.5 L 8 14.5 M 1.5 8 L 14.5 8 M 6 3.5 L 8 1.5 L 10 3.5 M 6 12.5 L 8 14.5 L 10 12.5 M 3.5 6 L 1.5 8 L 3.5 10 M 12.5 6 L 14.5 8 L 12.5 10" "Drag to move the selected layers. Arrow keys move by one pixel, with Shift by ten."),
+    t!("arrow" "Select objects" "V" "M 4 2 L 4 13 L 7 10.2 L 9 14.5 L 10.8 13.7 L 8.9 9.5 L 12.8 9.2 Z" "Click an object, Shift adds, Ctrl reaches into groups, Alt+drag copies. Drag handles to scale, near a corner to turn."),
     t!("transform" "Transform" "" "M 3 3 L 13 3 L 13 13 L 3 13 Z M 1.5 1.5 L 4.5 1.5 L 4.5 4.5 L 1.5 4.5 Z M 11.5 11.5 L 14.5 11.5 L 14.5 14.5 L 11.5 14.5 Z" "Drag corners to scale, outside to rotate, Ctrl+corner to distort. Enter applies, Esc cancels."),
     t!("crop" "Crop" "C" "M 4 1 L 4 12 L 15 12 M 1 4 L 12 4 L 12 15" "Drag the frame, then press Enter. Esc cancels."),
     t!("straighten" "Straighten" "" "M 1.5 11 L 14.5 5 M 1.5 13.5 L 14.5 13.5" "Drag along something that should be level or upright."),
@@ -85,6 +86,9 @@ pub const TOOLS: &[Tool] = &[
     t!("ellipse" "Ellipse" "U" "M 8 3 Q 14.5 3 14.5 8 Q 14.5 13 8 13 Q 1.5 13 1.5 8 Q 1.5 3 8 3" "Drag; Shift keeps it round."),
     t!("polygon" "Polygon or star" "U" "M 8 1.5 L 10 6 L 14.5 6.3 L 11 9.5 L 12 14 L 8 11.5 L 4 14 L 5 9.5 L 1.5 6.3 L 6 6 Z" "Drag from the centre."),
     t!("line" "Line" "U" "M 2 14 L 14 2" "Drag; Shift keeps to steps of 45 degrees."),
+    t!("arc" "Arc or slice" "U" "M 2 12 Q 2 3 13 3 M 2 12 L 13 12 L 13 3" "Drag; Shift keeps it round. Start, length and ends stay editable."),
+    t!("spiral" "Spiral" "U" "M 8 8 Q 9.5 8 9.5 9.5 Q 9 11.5 7 11 Q 4.5 10 5 7.5 Q 6 4.5 9 4.7 Q 13 5.5 12.7 9.5 Q 12 14 7.5 14" "Drag from the centre."),
+    t!("grid" "Grid" "U" "M 2 2 L 14 2 L 14 14 L 2 14 Z M 6 2 L 6 14 M 10 2 L 10 14 M 2 6 L 14 6 M 2 10 L 14 10" "Drag; the number of columns and rows stays editable."),
     t!("pen" "Pen" "P" "M 3 13 L 5 6 L 10 3 L 13 6 L 10 11 Z M 3 13 L 7.5 8.5 M 9 2 L 14 7" "Click for corners, drag for curves; click the first point to close, Enter to finish."),
     t!("eyedropper" "Colour picker" "I" "M 2 14 L 3 11 L 8.5 5.5 L 10.5 7.5 L 5 13 Z M 8 4 L 12 8 M 10 6 L 12.5 2.5 Q 14 2 13.5 3.5 Z" "Click to pick the foreground colour, with Alt the background."),
     t!("sampler" "Colour samples" "I" "M 8 2 L 8 6 M 8 10 L 8 14 M 2 8 L 6 8 M 10 8 L 14 8 M 8 7 L 9 8 L 8 9 L 7 8 Z" "Click to watch a point in the Info panel (up to four); Alt+click removes it."),
@@ -160,6 +164,18 @@ impl Painting {
 
 pub enum Drag {
     None,
+    Objects(Box<crate::art::Grip>),
+    /// Choosing the objects in an area.
+    Area {
+        from: P,
+        to: P,
+    },
+    /// A new shape of a drawing.
+    New {
+        from: P,
+        to: P,
+        center: bool,
+    },
     Pan(P),
     Turn {
         from: f64,
@@ -237,7 +253,7 @@ pub struct State {
     pub frame: Option<Frame>,
     pub bend: Option<crate::fills::Bend>,
     poly: Vec<P>,
-    pen: Vec<Node>,
+    pub pen: Vec<Node>,
     /// Last pointer position in window units, if over the canvas.
     pub at: Option<P>,
     last: Option<P>,
@@ -298,6 +314,11 @@ const OPTIONS: &[(&str, f32)] = &[
     ("mesh-cells", 3.0),
     ("fill-scale", 24.0),
     ("panel-gap", 24.0),
+    ("arc-sweep", 270.0),
+    ("arc-ends", 2.0),
+    ("turns", 4.0),
+    ("columns", 4.0),
+    ("rows", 4.0),
 ];
 
 impl State {
@@ -437,6 +458,36 @@ const PAINT_TOOLS: &[&str] = &[
     "rotate-view",
     "crop",
 ];
+
+/// Tools of the Vector Studio, and those that only make sense there.
+const VECTOR_TOOLS: &[&str] = &[
+    "arrow",
+    "pen",
+    "line",
+    "rect",
+    "ellipse",
+    "polygon",
+    "arc",
+    "spiral",
+    "grid",
+    "text",
+    "eyedropper",
+    "measure",
+    "crop",
+    "hand",
+    "zoom",
+    "rotate-view",
+];
+const VECTOR_ONLY: &[&str] = &["arrow", "arc", "spiral", "grid"];
+
+/// Whether a tool can be used in a studio.
+pub fn fits(workspace: &str, id: &str) -> bool {
+    if workspace == "vector" {
+        VECTOR_TOOLS.contains(&id)
+    } else {
+        !VECTOR_ONLY.contains(&id)
+    }
+}
 
 pub fn shown_in_paint(chosen: &[String], id: &str) -> bool {
     if chosen.is_empty() {
@@ -578,8 +629,12 @@ pub fn params(a: &App) -> Vec<Param> {
         )),
         "panel-cut" => v.push(p::slider("panel-gap", "Gap", t.opt("panel-gap"), 0.0, 200.0, 24.0, 0)),
         "text" => v.push(p::slider("text-size", "Size", t.opt("text-size"), 4.0, 500.0, 64.0, 0)),
-        "rect" | "ellipse" | "polygon" | "pen" | "line" => {
-            if id != "line" {
+        "arrow" => v.push(p::tip(
+            p::toggle("scale-strokes", "Strokes and corners grow along", t.on("scale-strokes")),
+            "Scaling an object also scales the width of its strokes and its corners",
+        )),
+        "rect" | "ellipse" | "polygon" | "pen" | "line" | "arc" | "spiral" | "grid" => {
+            if !["line", "spiral", "grid"].contains(&id) {
                 v.push(p::toggle("shape-fill", "Fill", t.on("shape-fill")));
             }
             v.push(p::slider(
@@ -594,6 +649,37 @@ pub fn params(a: &App) -> Vec<Param> {
             if id == "polygon" {
                 v.push(p::slider("points", "Points", t.opt("points"), 3.0, 24.0, 5.0, 0));
                 v.push(p::slider("star", "Star depth", t.opt("star"), 0.0, 95.0, 0.0, 0));
+            }
+            match id {
+                "rect" if a.in_vector() => v.push(p::slider("corner", "Corners", t.opt("corner"), 0.0, 200.0, 0.0, 0)),
+                "arc" => {
+                    v.push(p::slider(
+                        "arc-start",
+                        "Start",
+                        t.opt("arc-start"),
+                        -360.0,
+                        360.0,
+                        0.0,
+                        0,
+                    ));
+                    v.push(p::slider(
+                        "arc-sweep",
+                        "Length",
+                        t.opt("arc-sweep"),
+                        -360.0,
+                        360.0,
+                        270.0,
+                        0,
+                    ));
+                    let ends = crate::art::ENDS.iter().map(|e| e.0);
+                    v.push(p::choice("arc-ends", "", ends, t.opt("arc-ends") as usize));
+                }
+                "spiral" => v.push(p::slider("turns", "Turns", t.opt("turns"), 0.5, 20.0, 4.0, 1)),
+                "grid" => {
+                    v.push(p::slider("columns", "Columns", t.opt("columns"), 1.0, 50.0, 4.0, 0));
+                    v.push(p::slider("rows", "Rows", t.opt("rows"), 1.0, 50.0, 4.0, 0));
+                }
+                _ => {}
             }
         }
         "eyedropper" => v.push(p::choice(
@@ -681,7 +767,7 @@ pub fn params(a: &App) -> Vec<Param> {
     v
 }
 
-fn dist(a: P, b: P) -> f64 {
+pub fn dist(a: P, b: P) -> f64 {
     (a.0 - b.0).hypot(a.1 - b.1)
 }
 fn add(a: P, b: P, k: f64) -> P {
@@ -705,7 +791,7 @@ fn corners(r: &Rect) -> [P; 4] {
     [(a, b), (c, b), (c, d), (a, d)]
 }
 /// Which part of a frame is at `p`: 0-3 corners, 4-7 edges, 8 inside, 9 outside.
-fn hit(q: &[P; 4], p: P, reach: f64) -> usize {
+pub fn hit(q: &[P; 4], p: P, reach: f64) -> usize {
     if let Some(i) = (0..4).find(|i| dist(q[*i], p) < reach) {
         return i;
     }
@@ -731,7 +817,7 @@ fn hit(q: &[P; 4], p: P, reach: f64) -> usize {
 }
 
 /// New corners after dragging one part of a frame. `ratio` keeps width / height; `center` scales about the middle.
-fn drag_frame(q: &[P; 4], handle: usize, from: P, to: P, ratio: Option<f64>, center: bool, step: bool) -> [P; 4] {
+pub fn drag_frame(q: &[P; 4], handle: usize, from: P, to: P, ratio: Option<f64>, center: bool, step: bool) -> [P; 4] {
     let (u, v) = (unit(sub(q[1], q[0])), unit(sub(q[3], q[0])));
     let (w, h) = (dist(q[0], q[1]), dist(q[0], q[3]));
     let m = mid(q);
@@ -867,6 +953,7 @@ impl App {
         let cursor = match id {
             "hand" => "grab",
             "move" => "move",
+            "arrow" => "default",
             "text" => "text",
             _ => "crosshair",
         };
@@ -1011,6 +1098,7 @@ impl App {
                     self.dirty.canvas = true;
                 }
                 "hand" => self.fit_view(),
+                "arrow" => self.object_double(p),
                 _ => {}
             },
             ("cancel", _) => {
@@ -1048,9 +1136,19 @@ impl App {
             }
             return;
         }
+        let vector = self.in_vector();
         let Some(d) = self.d() else { return };
         let canvas = d.doc().canvas();
         match id.as_str() {
+            "arrow" => self.object_down(p, shift, ctrl),
+            "text" if vector => self.draw_text(p),
+            "rect" | "ellipse" | "polygon" | "line" | "arc" | "spiral" | "grid" if vector => {
+                self.tool.drag = Drag::New {
+                    from: p,
+                    to: p,
+                    center: alt,
+                }
+            }
             "hand" => self.tool.drag = Drag::Pan(s),
             "zoom" => {
                 let scale = self.scale;
@@ -1207,6 +1305,25 @@ impl App {
         let scale = self.scale;
         match &mut self.tool.drag {
             Drag::None => {}
+            Drag::Objects(_) => self.object_drag(p, shift, alt),
+            Drag::Area { to, .. } => *to = p,
+            Drag::New { from, to, center } => {
+                let (from, line) = (*from, self.tool.id == "line");
+                *center = alt;
+                let d = sub(p, from);
+                *to = match shift {
+                    false => p,
+                    true if line => {
+                        let a = (d.1.atan2(d.0) / (PI / 4.0)).round() * PI / 4.0;
+                        let l = d.0.hypot(d.1);
+                        (from.0 + a.cos() * l, from.1 + a.sin() * l)
+                    }
+                    true => {
+                        let m = d.0.abs().max(d.1.abs());
+                        (from.0 + m * d.0.signum(), from.1 + m * d.1.signum())
+                    }
+                };
+            }
             Drag::Pan(last) => {
                 let d = sub(s, *last);
                 *last = s;
@@ -1344,6 +1461,17 @@ impl App {
         let canvas = doc.canvas();
         match drag {
             Drag::Paint(pt) => self.end_stroke(*pt),
+            Drag::Objects(g) => self.object_drop(&g),
+            Drag::Area { from, to } => {
+                if dist(from, to) >= self.reach(3.0) {
+                    self.choose_area(from, to, shift);
+                }
+            }
+            Drag::New { from, to, center } => {
+                if dist(from, to) >= self.reach(3.0) {
+                    self.draw_figure(from, to, center);
+                }
+            }
             Drag::Span { from, to } => {
                 let small = dist(from, to) < self.reach(3.0);
                 let r = Rect::from_corners(
@@ -1547,9 +1675,16 @@ impl App {
             return self.escape();
         }
         self.tool_cancel();
-        self.set_tool(if self.workspace() == "develop" { "hand" } else { "move" });
+        self.set_tool(match self.workspace().as_str() {
+            "develop" => "hand",
+            "vector" => "arrow",
+            _ => "move",
+        });
     }
     pub fn escape(&mut self) {
+        if self.in_vector() && self.object_escape() {
+            return;
+        }
         if self.tool.bend.is_some() {
             self.end_bend(false);
             return self.set_tool("brush");
@@ -1618,7 +1753,7 @@ impl App {
                 }
             }
             self.fit_view();
-            self.set_tool("move");
+            self.set_tool(if self.in_vector() { "arrow" } else { "move" });
         } else {
             if let Some(d) = self.dm() {
                 d.ed.cancel_live();
@@ -1969,6 +2104,9 @@ impl App {
     }
 
     pub fn nudge(&mut self, dx: i32, dy: i32) {
+        if self.nudge_objects(dx, dy) {
+            return;
+        }
         let ids = self.d().map(|d| d.selected.clone()).unwrap_or_default();
         for id in ids {
             self.exec_merged(Command::Move { id, dx, dy }, "nudge", false);
@@ -2425,6 +2563,8 @@ impl App {
             spec: serde_json::to_value(spec).unwrap_or_default(),
             xform,
             stale: true,
+            art: None,
+            drawn: Default::default(),
         };
         let l = Layer::new(
             name,
@@ -2602,6 +2742,9 @@ impl App {
     fn finish_pen(&mut self, closed: bool) {
         self.tool.drag = Drag::None;
         let nodes = std::mem::take(&mut self.tool.pen);
+        if self.in_vector() {
+            return self.draw_path(nodes, closed);
+        }
         let (fill, stroke) = self.shape_style(false);
         let (fill, stroke) = if closed || stroke.is_some() {
             (fill.filter(|_| closed), stroke)
@@ -2912,9 +3055,14 @@ impl App {
                 a.points.iter().for_each(|q| square(&mut o, at((q[0], q[1]))));
             }
         }
+        if self.in_vector() {
+            self.object_overlay(d, &mut o, &mut faint);
+        }
         let size = |a: P, b: P| format!("{:.0} × {:.0}", (a.0 - b.0).abs(), (a.1 - b.1).abs());
         let id = self.tool.id.as_str();
         match &self.tool.drag {
+            Drag::Area { from: a, to: b } => path(&mut o, &[*a, (b.0, a.1), *b, (a.0, b.1)], true),
+            Drag::New { from, to, .. } => label(&mut labels, at(*to), size(*from, *to)),
             Drag::Span { from, to } => {
                 let (a, b) = (*from, *to);
                 match id {

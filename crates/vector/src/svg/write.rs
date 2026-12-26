@@ -1,0 +1,852 @@
+//! Drawings as SVG text.
+
+use super::read::BLENDS;
+use crate::{TextSpec, geometry, text};
+use kurbo::{Affine, BezPath, PathEl, Point};
+use std::collections::HashSet;
+use std::fmt::Write;
+use std::sync::Arc;
+use yarumi_document::art::{
+    Art, Cap, CornerKind, Figure, Join, Kind, Look, Object, Paint, Pen, Place, Ramp, RampKind, Side, Spread, Stop,
+    to_base64,
+};
+use yarumi_document::layer::GradientShape;
+use yarumi_document::transform::Mat3;
+use yarumi_document::{BlendMode, Document, Layer, LayerKind, Rgba};
+
+/// A PNG file standing for a layer SVG cannot describe, with its place on the page.
+pub struct Pixels {
+    pub png: Vec<u8>,
+    pub area: yarumi_document::Rect,
+}
+
+pub struct Options<'a> {
+    /// Digits after the decimal point.
+    pub digits: usize,
+    /// Keep the numbers of stars, corners and text next to their outlines, so that they stay editable here.
+    pub editable: bool,
+    /// Letters as outlines: the same everywhere, but no longer text.
+    pub outlines: bool,
+    /// Pictures for the layers that are not vectors; without it they are left out.
+    #[allow(clippy::type_complexity)]
+    pub pixels: Option<&'a dyn Fn(&Layer) -> Option<Pixels>>,
+}
+impl Default for Options<'_> {
+    fn default() -> Self {
+        Self {
+            digits: 3,
+            editable: true,
+            outlines: false,
+            pixels: None,
+        }
+    }
+}
+
+struct Writer<'a> {
+    o: &'a Options<'a>,
+    out: String,
+    defs: String,
+    ids: HashSet<String>,
+    level: usize,
+    notes: Vec<String>,
+}
+
+/// The document as SVG, and what could not be written as it is. Colours must be sRGB already.
+pub fn write(d: &Document, o: &Options) -> (String, Vec<String>) {
+    let mut w = Writer {
+        o,
+        out: String::new(),
+        defs: String::new(),
+        ids: HashSet::new(),
+        level: 1,
+        notes: Vec::new(),
+    };
+    // A page that came from an SVG file and still is the same is described the same way.
+    let whole = match &d.layers[..] {
+        [l] if l.visible && l.opacity == 1.0 && l.blend == BlendMode::Normal && plain(l) => match &l.kind {
+            LayerKind::Derived { source, .. } => source.art.as_deref().and_then(|a| {
+                let p = a.page.as_ref()?;
+                (p.canvas == [d.width, d.height] && p.xform == source.xform.0 && l.offset == (0, 0)).then_some((a, p))
+            }),
+            _ => None,
+        },
+        _ => None,
+    };
+    let mut root = String::new();
+    if let Some((a, p)) = whole {
+        for (k, v) in &p.attrs {
+            if k == "id" {
+                w.ids.insert(v.clone());
+            }
+            if !k.starts_with('<') {
+                let _ = write!(root, " {k}=\"{}\"", escape(v));
+            }
+        }
+        w.about(&p.attrs);
+        a.objects.iter().for_each(|o| w.object(o));
+    } else {
+        let _ = write!(
+            root,
+            " width=\"{0}\" height=\"{1}\" viewBox=\"0 0 {0} {1}\"",
+            d.width, d.height
+        );
+        d.layers.iter().for_each(|l| w.layer(d, l));
+    }
+    let defs = if w.defs.is_empty() {
+        String::new()
+    } else {
+        format!("  <defs>\n{}  </defs>\n", w.defs)
+    };
+    w.notes.sort();
+    w.notes.dedup();
+    (
+        format!(
+            "<svg xmlns=\"http://www.w3.org/2000/svg\"{root}>\n{defs}{}</svg>\n",
+            w.out
+        ),
+        w.notes,
+    )
+}
+
+fn plain(l: &Layer) -> bool {
+    l.mask.is_none() && !l.clip && !l.effects.iter().any(|e| e.enabled)
+}
+
+pub fn escape(v: &str) -> String {
+    let mut s = String::with_capacity(v.len());
+    for c in v.chars() {
+        match c {
+            '&' => s.push_str("&amp;"),
+            '<' => s.push_str("&lt;"),
+            '>' => s.push_str("&gt;"),
+            '"' => s.push_str("&quot;"),
+            '\n' | '\t' | '\r' => {
+                let _ = write!(s, "&#{};", c as u32);
+            }
+            // Other control characters are not allowed in XML at all.
+            c if c.is_control() => {}
+            c => s.push(c),
+        }
+    }
+    s
+}
+
+pub fn num(v: f64, digits: usize) -> String {
+    let mut s = format!("{v:.digits$}");
+    if s.contains('.') {
+        s.truncate(s.trim_end_matches('0').trim_end_matches('.').len());
+    }
+    if s == "-0" { "0".into() } else { s }
+}
+
+pub fn path_data(p: &BezPath, digits: usize) -> String {
+    let mut s = String::new();
+    let pts = |s: &mut String, c: char, v: &[Point]| {
+        s.push(c);
+        for (i, p) in v.iter().enumerate() {
+            let gap = if i > 0 { " " } else { "" };
+            let _ = write!(s, "{gap}{} {}", num(p.x, digits), num(p.y, digits));
+        }
+    };
+    for e in p.elements() {
+        match e {
+            PathEl::MoveTo(a) => pts(&mut s, 'M', &[*a]),
+            PathEl::LineTo(a) => pts(&mut s, 'L', &[*a]),
+            PathEl::QuadTo(a, b) => pts(&mut s, 'Q', &[*a, *b]),
+            PathEl::CurveTo(a, b, c) => pts(&mut s, 'C', &[*a, *b, *c]),
+            PathEl::ClosePath => s.push('Z'),
+        }
+    }
+    s
+}
+
+fn hex(c: Rgba) -> String {
+    let b = |v: f32| (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+    format!("#{:02x}{:02x}{:02x}", b(c[0]), b(c[1]), b(c[2]))
+}
+
+impl Writer<'_> {
+    fn n(&self, v: f64) -> String {
+        num(v, self.o.digits)
+    }
+    fn matrix(&self, m: Affine) -> String {
+        let c = m.as_coeffs();
+        let near = |a: f64, b: f64| (a - b).abs() < 1e-9;
+        if near(c[0], 1.0) && near(c[1], 0.0) && near(c[2], 0.0) && near(c[3], 1.0) {
+            return format!("translate({} {})", self.n(c[4]), self.n(c[5]));
+        }
+        // Factors need more digits than positions.
+        let f = |v: f64| num(v, self.o.digits + 3);
+        format!(
+            "matrix({} {} {} {} {} {})",
+            f(c[0]),
+            f(c[1]),
+            f(c[2]),
+            f(c[3]),
+            self.n(c[4]),
+            self.n(c[5])
+        )
+    }
+    fn id(&mut self, wish: &str) -> String {
+        let mut base: String = wish
+            .chars()
+            .map(|c| {
+                if c.is_alphanumeric() || "-_.".contains(c) {
+                    c
+                } else {
+                    '-'
+                }
+            })
+            .collect();
+        if !base.starts_with(|c: char| c.is_alphabetic() || c == '_') {
+            base.insert(0, '_');
+        }
+        let mut id = base.clone();
+        let mut i = 2;
+        while !self.ids.insert(id.clone()) {
+            id = format!("{base}-{i}");
+            i += 1;
+        }
+        id
+    }
+    fn line(&mut self, text: &str) {
+        let _ = writeln!(self.out, "{:1$}{text}", "", self.level * 2);
+    }
+    fn note(&mut self, text: impl Into<String>) {
+        self.notes.push(text.into());
+    }
+    /// Run `f` with its output going into `<defs>` instead.
+    fn define(&mut self, f: impl FnOnce(&mut Self)) {
+        let out = std::mem::take(&mut self.out);
+        let level = std::mem::replace(&mut self.level, 2);
+        f(self);
+        let new = std::mem::replace(&mut self.out, out);
+        self.defs += &new;
+        self.level = level;
+    }
+
+    fn layer(&mut self, d: &Document, l: &Layer) {
+        let mut g = Object::new(Kind::Group(Vec::new()));
+        g.name = l.name.clone();
+        g.opacity = l.opacity;
+        g.blend = l.blend;
+        g.visible = l.visible;
+        g.locked = l.locked;
+        g.xform[4] = l.offset.0 as f64;
+        g.xform[5] = l.offset.1 as f64;
+        if l.mask.is_some() || l.clip || l.effects.iter().any(|e| e.enabled) {
+            if self.pixels(l) {
+                return;
+            }
+            self.note(format!("{} (mask, clipping or effects)", l.name));
+        }
+        let page = |p: Paint| {
+            let mut o = Object::new(Kind::Shape(Figure::Rect {
+                w: d.width as f64,
+                h: d.height as f64,
+                corners: Default::default(),
+            }));
+            o.looks.push(Look::fill(p));
+            o
+        };
+        let inside = match &l.kind {
+            LayerKind::Group(c) => {
+                let a = self.open(&g, "g");
+                self.line(&format!("<{a}>"));
+                self.level += 1;
+                c.iter().for_each(|l| self.layer(d, l));
+                self.level -= 1;
+                return self.line("</g>");
+            }
+            LayerKind::Fill(c) => page(Paint::Flat(*c)),
+            LayerKind::Gradient(r) => {
+                let f = |p: [f32; 2]| p.map(|v| v as f64);
+                let stop = |at, color| Stop { at, color };
+                let mut ramp = Ramp::between(f(r.from), f(r.to), vec![stop(0.0, r.start), stop(1.0, r.end)]);
+                if r.shape == GradientShape::Radial {
+                    ramp.kind = RampKind::Radial;
+                }
+                page(Paint::Ramp(ramp))
+            }
+            LayerKind::Derived { source, .. } => {
+                let list = match (&source.art, geometry::adopt(source)) {
+                    (Some(a), _) => a.objects.clone(),
+                    (None, Some(o)) => vec![Arc::new(o)],
+                    (None, None) => {
+                        if !self.pixels(l) {
+                            self.note(l.name.clone());
+                        }
+                        return;
+                    }
+                };
+                let m = source.xform.0;
+                if m[6] != 0.0 || m[7] != 0.0 {
+                    self.note(format!("{} (perspective; its shapes became paths)", l.name));
+                    list.iter()
+                        .flat_map(|o| bend(o, &source.xform))
+                        .for_each(|o| merge(&mut g, o));
+                } else {
+                    let m = Affine::new([m[0], m[3], m[1], m[4], m[2], m[5]].map(|v| v / m[8]));
+                    g.xform = (Affine::new(g.xform) * m).as_coeffs();
+                    g.kind = Kind::Group(list);
+                }
+                return self.object(&g);
+            }
+            LayerKind::Raster(_) | LayerKind::Adjustment(_) => {
+                if !self.pixels(l) {
+                    self.note(l.name.clone());
+                }
+                return;
+            }
+        };
+        merge(&mut g, inside);
+        self.object(&g);
+    }
+
+    fn pixels(&mut self, l: &Layer) -> bool {
+        let Some(p) = self.o.pixels.and_then(|f| f(l)) else {
+            return false;
+        };
+        let id = self.id(&l.name);
+        let r = p.area;
+        self.line(&format!(
+            "<image id=\"{id}\" x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\"{} href=\"data:image/png;base64,{}\"/>",
+            r.x0,
+            r.y0,
+            r.width(),
+            r.height(),
+            if l.visible { "" } else { " display=\"none\"" },
+            to_base64(&p.png)
+        ));
+        true
+    }
+
+    fn about(&mut self, attrs: &[(String, String)]) {
+        for (k, v) in attrs.iter().filter(|(k, _)| k.starts_with('<')) {
+            let t = k.trim_matches(['<', '>']);
+            self.line(&format!("<{t}>{}</{t}>", escape(v)));
+        }
+    }
+
+    /// Everything about an object but its outline and paint.
+    fn open(&mut self, o: &Object, tag: &str) -> String {
+        let mut s = tag.to_string();
+        let given = o.attrs.iter().find(|(k, _)| k == "id").map(|(_, v)| v.clone());
+        let named = given.clone().or((!o.name.is_empty()).then(|| o.name.clone()));
+        if let Some(n) = named {
+            let id = self.id(&n);
+            if id != o.name && !o.name.is_empty() {
+                let _ = write!(s, " data-name=\"{}\"", escape(&o.name));
+            }
+            let _ = write!(s, " id=\"{}\"", escape(&id));
+        }
+        for (k, v) in &o.attrs {
+            if k != "id" && !k.starts_with('<') && (k != "href" || tag == "a") {
+                let _ = write!(s, " {k}=\"{}\"", escape(v));
+            }
+        }
+        if !o.visible {
+            s += " display=\"none\"";
+        }
+        if o.locked && self.o.editable {
+            s += " data-locked=\"true\"";
+        }
+        if o.opacity < 1.0 {
+            let _ = write!(s, " opacity=\"{}\"", self.n(o.opacity as f64));
+        }
+        if o.blend != BlendMode::Normal {
+            match BLENDS.iter().find(|b| b.0 == o.blend) {
+                Some(b) => {
+                    let _ = write!(s, " style=\"mix-blend-mode:{}\"", b.1);
+                }
+                None => self.note(format!("The blend mode \"{}\" does not exist in SVG", o.blend.label())),
+            }
+        }
+        s
+    }
+
+    /// Clip and mask; `shift` is what the element's own position takes over from its transform.
+    fn cuts(&mut self, o: &Object, shift: Affine) -> String {
+        let mut s = String::new();
+        for (name, tag, by) in [("clip-path", "clipPath", &o.clip), ("mask", "mask", &o.mask)] {
+            let Some(c) = by else { continue };
+            let id = self.id(name);
+            let mut c = (**c).clone();
+            c.xform = (shift * Affine::new(c.xform)).as_coeffs();
+            self.define(|w| {
+                if tag == "clipPath" {
+                    // Only shapes may stand in a clip, so transforms and inner clips go to each of them.
+                    let inner = c.clip.take().map(|k| {
+                        let mut h = Object::new(Kind::Group(Vec::new()));
+                        h.clip = Some(k);
+                        h.xform = c.xform;
+                        w.cuts(&h, Affine::new(c.xform))
+                    });
+                    w.line(&format!("<clipPath id=\"{id}\"{}>", inner.unwrap_or_default()));
+                    w.level += 1;
+                    w.outlines(&c, Affine::IDENTITY);
+                    w.level -= 1;
+                } else {
+                    // The largest area that can matter; without it the box of the object would cut the mask.
+                    let e = super::read::EVERYWHERE;
+                    w.line(&format!(
+                        "<mask id=\"{id}\" maskUnits=\"userSpaceOnUse\" x=\"{0}\" y=\"{0}\" width=\"{e}\" height=\"{e}\">",
+                        -e / 2.0
+                    ));
+                    w.level += 1;
+                    let bare = Object {
+                        kind: c.kind.clone(),
+                        id: c.id,
+                        ..Object::new(Kind::Group(Vec::new()))
+                    };
+                    match &c.kind {
+                        Kind::Group(v) if c == bare => v.iter().for_each(|c| w.object(c)),
+                        _ => w.object(&c),
+                    }
+                    w.level -= 1;
+                }
+                w.line(&format!("</{tag}>"));
+            });
+            let _ = write!(s, " {name}=\"url(#{id})\"");
+        }
+        s
+    }
+
+    fn outlines(&mut self, o: &Object, m: Affine) {
+        let m = m * Affine::new(o.xform);
+        if let Kind::Group(c) = &o.kind {
+            return c.iter().for_each(|c| self.outlines(c, m));
+        }
+        let Some(p) = geometry::path(o) else { return };
+        let rule = if geometry::evenodd(o) {
+            " clip-rule=\"evenodd\""
+        } else {
+            ""
+        };
+        let d = path_data(&(m * p), self.o.digits);
+        self.line(&format!("<path{rule} d=\"{d}\"/>"));
+    }
+
+    fn object(&mut self, o: &Object) {
+        let m = Affine::new(o.xform);
+        if let Kind::Group(c) = &o.kind {
+            let tag = if o.attrs.iter().any(|(k, _)| k == "href") {
+                "a"
+            } else {
+                "g"
+            };
+            let mut s = self.open(o, tag);
+            if m != Affine::IDENTITY {
+                let _ = write!(s, " transform=\"{}\"", self.matrix(m));
+            }
+            s += &self.cuts(o, Affine::IDENTITY);
+            self.line(&format!("<{s}>"));
+            self.level += 1;
+            self.about(&o.attrs);
+            c.iter().for_each(|c| self.object(c));
+            self.level -= 1;
+            return self.line(&format!("</{tag}>"));
+        }
+        let looks: Vec<&Look> = o.looks.iter().filter(|l| l.on).collect();
+        let side = |l: &Look| l.pen().is_some_and(|p| p.side != Side::Center) && closed(o);
+        let fills = looks.iter().filter(|l| l.pen().is_none()).count();
+        if !matches!(o.kind, Kind::Picture(_)) && (looks.len() > 2 || fills > 1 || looks.len() - fills > 1)
+            || looks.iter().any(|l| side(l))
+        {
+            return self.several(o, &looks);
+        }
+        // Positions read better than transforms.
+        let c = m.as_coeffs();
+        let own_place = matches!(
+            o.kind,
+            Kind::Shape(Figure::Rect { .. } | Figure::Ellipse { .. } | Figure::Line { .. }) | Kind::Picture(_)
+        ) && c[..4] == [1.0, 0.0, 0.0, 1.0];
+        let (at, rest) = if own_place {
+            ((c[4], c[5]), Affine::IDENTITY)
+        } else {
+            ((0.0, 0.0), m)
+        };
+        let shift = Affine::translate(at);
+        let place = if rest == Affine::IDENTITY {
+            String::new()
+        } else {
+            format!(" transform=\"{}\"", self.matrix(rest))
+        };
+        let cuts = self.cuts(o, shift);
+        let paint = self.looks(o, &looks, shift);
+        let both = format!("{place}{cuts}{paint}");
+        let n = |s: &Self, k: &str, v: f64| {
+            if v == 0.0 {
+                String::new()
+            } else {
+                format!(" {k}=\"{}\"", s.n(v))
+            }
+        };
+        let xy = format!("{}{}", n(self, "x", at.0), n(self, "y", at.1));
+        let (tag, shape) = match &o.kind {
+            Kind::Shape(Figure::Rect { w, h, corners })
+                if corners.iter().all(|c| c.size == corners[0].size)
+                    && (corners[0].size == 0.0
+                        || corners.iter().all(|c| c.kind == CornerKind::Round)
+                            && corners[0].size <= w.min(*h) / 2.0) =>
+            {
+                let r = n(self, "rx", corners[0].size);
+                (
+                    "rect",
+                    format!("{xy} width=\"{}\" height=\"{}\"{r}", self.n(*w), self.n(*h)),
+                )
+            }
+            Kind::Shape(Figure::Ellipse { w, h }) => {
+                let (x, y) = (n(self, "cx", at.0 + w / 2.0), n(self, "cy", at.1 + h / 2.0));
+                if w == h {
+                    ("circle", format!("{x}{y} r=\"{}\"", self.n(w / 2.0)))
+                } else {
+                    (
+                        "ellipse",
+                        format!("{x}{y} rx=\"{}\" ry=\"{}\"", self.n(w / 2.0), self.n(h / 2.0)),
+                    )
+                }
+            }
+            Kind::Shape(Figure::Line { x, y }) => (
+                "line",
+                format!(
+                    " x1=\"{}\" y1=\"{}\" x2=\"{}\" y2=\"{}\"",
+                    self.n(at.0),
+                    self.n(at.1),
+                    self.n(at.0 + x),
+                    self.n(at.1 + y)
+                ),
+            ),
+            Kind::Shape(f) => {
+                // A rectangle written as a path still sits where its position says.
+                let p = shift * geometry::figure_path(f);
+                let saved = (self.o.editable && !matches!(f, Figure::Path(_)) && at == (0.0, 0.0))
+                    .then(|| serde_json::to_string(f).ok())
+                    .flatten()
+                    .map_or(String::new(), |j| format!(" data-yarumi-figure=\"{}\"", escape(&j)));
+                ("path", format!("{saved} d=\"{}\"", path_data(&p, self.o.digits)))
+            }
+            Kind::Picture(p) => {
+                let kind = image::guess_format(&p.data).map_or("image/png", |f| f.to_mime_type());
+                let data = to_base64(&p.data);
+                (
+                    "image",
+                    format!(
+                        "{xy} width=\"{}\" height=\"{}\" preserveAspectRatio=\"none\" href=\"data:{kind};base64,{data}\"",
+                        self.n(p.w),
+                        self.n(p.h)
+                    ),
+                )
+            }
+            Kind::Text(_) => return self.text(o, &both),
+            Kind::Group(_) => return,
+        };
+        let head = self.open(o, tag);
+        if o.attrs.iter().any(|(k, _)| k.starts_with('<')) {
+            self.line(&format!("<{head}{shape}{both}>"));
+            self.level += 1;
+            self.about(&o.attrs);
+            self.level -= 1;
+            self.line(&format!("</{tag}>"));
+        } else {
+            self.line(&format!("<{head}{shape}{both}/>"));
+        }
+    }
+
+    /// SVG elements have one fill and one stroke; more of them become more elements in a group.
+    fn several(&mut self, o: &Object, looks: &[&Look]) {
+        self.note("Objects with several fills or strokes, or strokes on one side, became groups");
+        let mut g = o.clone();
+        let mut v = Vec::new();
+        for l in looks {
+            let mut c = Object::new(o.kind.clone());
+            c.looks = vec![(*l).clone()];
+            if let Place::Stroke(p) = &mut c.looks[0].place
+                && p.side != Side::Center
+                && closed(o)
+            {
+                p.width *= 2.0;
+                let mut own = Object::new(o.kind.clone());
+                own.looks = vec![Look {
+                    place: Place::Fill {
+                        evenodd: geometry::evenodd(o),
+                    },
+                    ..Look::fill(Paint::Flat([0.0, 0.0, 0.0, 1.0]))
+                }];
+                if p.side == Side::Inside {
+                    c.clip = Some(Arc::new(own));
+                } else {
+                    // White everywhere but on the object itself.
+                    let r = geometry::bounds(&own, Affine::IDENTITY)
+                        .unwrap_or_default()
+                        .inflate(p.width * p.miter.max(1.0), p.width * p.miter.max(1.0));
+                    let mut white = Object::new(Kind::Shape(Figure::Rect {
+                        w: r.width(),
+                        h: r.height(),
+                        corners: Default::default(),
+                    }));
+                    (white.xform[4], white.xform[5]) = (r.x0, r.y0);
+                    white.looks = vec![Look::fill(Paint::Flat([1.0; 4]))];
+                    c.mask = Some(Arc::new(Object::new(Kind::Group(vec![Arc::new(white), Arc::new(own)]))));
+                }
+                p.side = Side::Center;
+            }
+            v.push(Arc::new(c));
+        }
+        g.kind = Kind::Group(v);
+        g.looks.clear();
+        self.object(&g);
+    }
+
+    fn looks(&mut self, o: &Object, looks: &[&Look], shift: Affine) -> String {
+        if matches!(o.kind, Kind::Picture(_)) {
+            return String::new();
+        }
+        let mut s = String::new();
+        if !looks.iter().any(|l| l.pen().is_none()) {
+            s += " fill=\"none\"";
+        }
+        for l in looks {
+            let name = if l.pen().is_some() { "stroke" } else { "fill" };
+            let alpha = match &l.paint {
+                Paint::Flat(c) => {
+                    let _ = write!(s, " {name}=\"{}\"", hex(*c));
+                    c[3] * l.opacity
+                }
+                Paint::Ramp(r) if r.kind == RampKind::Conic => {
+                    self.note("Conic gradients do not exist in SVG; their first colour was used");
+                    let c = r.stops.first().map_or([0.0; 4], |s| s.color);
+                    let _ = write!(s, " {name}=\"{}\"", hex(c));
+                    c[3] * l.opacity
+                }
+                Paint::Ramp(r) => {
+                    let id = self.ramp(r, shift);
+                    let _ = write!(s, " {name}=\"url(#{id})\"");
+                    l.opacity
+                }
+            };
+            if alpha < 1.0 {
+                let _ = write!(s, " {name}-opacity=\"{}\"", self.n(alpha as f64));
+            }
+            match &l.place {
+                Place::Fill { evenodd: true } => s += " fill-rule=\"evenodd\"",
+                Place::Fill { .. } => {}
+                Place::Stroke(p) => s += &self.pen(p),
+            }
+        }
+        if looks.len() == 2 && looks[0].pen().is_some() {
+            s += " paint-order=\"stroke\"";
+        }
+        s
+    }
+
+    fn pen(&self, p: &Pen) -> String {
+        let mut s = String::new();
+        if p.width != 1.0 {
+            let _ = write!(s, " stroke-width=\"{}\"", self.n(p.width));
+        }
+        match p.cap {
+            Cap::Butt => {}
+            Cap::Round => s += " stroke-linecap=\"round\"",
+            Cap::Square => s += " stroke-linecap=\"square\"",
+        }
+        match p.join {
+            Join::Miter if p.miter != 4.0 => {
+                let _ = write!(s, " stroke-miterlimit=\"{}\"", self.n(p.miter));
+            }
+            Join::Miter => {}
+            Join::Round => s += " stroke-linejoin=\"round\"",
+            Join::Bevel => s += " stroke-linejoin=\"bevel\"",
+        }
+        if !p.dash.is_empty() {
+            let v: Vec<String> = p.dash.iter().map(|d| self.n(*d)).collect();
+            let _ = write!(s, " stroke-dasharray=\"{}\"", v.join(" "));
+        }
+        if p.dash_offset != 0.0 {
+            let _ = write!(s, " stroke-dashoffset=\"{}\"", self.n(p.dash_offset));
+        }
+        if p.fixed {
+            s += " vector-effect=\"non-scaling-stroke\"";
+        }
+        s
+    }
+
+    fn ramp(&mut self, r: &Ramp, shift: Affine) -> String {
+        let m = shift * Affine::new(r.xform);
+        let c = m.as_coeffs();
+        let (tag, place) = if r.kind == RampKind::Linear {
+            let (a, b) = (m * Point::ZERO, m * Point::new(1.0, 0.0));
+            // Only a transform can say that the colour lines are not at a right angle to the direction.
+            let straight = (c[0] * c[2] + c[1] * c[3]).abs() < 1e-6 * (c[0].hypot(c[1]) * c[2].hypot(c[3])).max(1e-30);
+            let place = if straight {
+                format!(
+                    " x1=\"{}\" y1=\"{}\" x2=\"{}\" y2=\"{}\"",
+                    self.n(a.x),
+                    self.n(a.y),
+                    self.n(b.x),
+                    self.n(b.y)
+                )
+            } else {
+                format!(
+                    " x1=\"0\" y1=\"0\" x2=\"1\" y2=\"0\" gradientTransform=\"{}\"",
+                    self.matrix(m)
+                )
+            };
+            ("linearGradient", place)
+        } else {
+            let f = r.focus.unwrap_or([0.0; 2]);
+            let round = (c[0] - c[3]).abs() < 1e-9 && c[1].abs() < 1e-9 && c[2].abs() < 1e-9 && r.focus.is_none();
+            let place = if round {
+                format!(
+                    " cx=\"{}\" cy=\"{}\" r=\"{}\"",
+                    self.n(c[4]),
+                    self.n(c[5]),
+                    self.n(c[0])
+                )
+            } else {
+                format!(
+                    " cx=\"0\" cy=\"0\" r=\"1\" fx=\"{}\" fy=\"{}\" gradientTransform=\"{}\"",
+                    num(f[0], 5),
+                    num(f[1], 5),
+                    self.matrix(m)
+                )
+            };
+            ("radialGradient", place)
+        };
+        let spread = match r.spread {
+            Spread::Pad => "",
+            Spread::Repeat => " spreadMethod=\"repeat\"",
+            Spread::Reflect => " spreadMethod=\"reflect\"",
+        };
+        let id = self.id("gradient");
+        self.define(|w| {
+            w.line(&format!(
+                "<{tag} id=\"{id}\" gradientUnits=\"userSpaceOnUse\"{place}{spread}>"
+            ));
+            w.level += 1;
+            for s in &r.stops {
+                let a = if s.color[3] < 1.0 {
+                    format!(" stop-opacity=\"{}\"", w.n(s.color[3] as f64))
+                } else {
+                    String::new()
+                };
+                w.line(&format!(
+                    "<stop offset=\"{}\" stop-color=\"{}\"{a}/>",
+                    num(s.at as f64, 5),
+                    hex(s.color)
+                ));
+            }
+            w.level -= 1;
+            w.line(&format!("</{tag}>"));
+        });
+        id
+    }
+
+    fn text(&mut self, o: &Object, both: &str) {
+        let Some(t) = geometry::text_of(o) else { return };
+        if self.o.outlines || t.along.is_some() {
+            if t.along.is_some() && !self.o.outlines {
+                self.note("Text on a path became outlines");
+            }
+            let d = path_data(&text::outlines(&t).path, self.o.digits);
+            let head = self.open(o, "path");
+            return self.line(&format!("<{head}{both} d=\"{d}\"/>"));
+        }
+        let lines = text::lines(&t);
+        let family = match t.font.as_str() {
+            "" => "sans-serif".to_string(),
+            f @ ("serif" | "monospace") => f.to_string(),
+            f => format!("'{}', sans-serif", f.replace('\'', "")),
+        };
+        let mut s = format!(
+            " font-family=\"{}\" font-size=\"{}\"",
+            escape(&family),
+            self.n(t.size as f64)
+        );
+        if t.weight != 400 {
+            let _ = write!(s, " font-weight=\"{}\"", t.weight);
+        }
+        if t.italic {
+            s += " font-style=\"italic\"";
+        }
+        if t.tracking != 0.0 {
+            let _ = write!(
+                s,
+                " letter-spacing=\"{}\"",
+                self.n((t.tracking * t.size) as f64 / 1000.0)
+            );
+        }
+        if t.align == crate::Align::Justify {
+            self.note("Justified text is written with its normal word spaces");
+        }
+        let one = lines.len() == 1;
+        let simple = one
+            && (TextSpec {
+                leading: 1.2,
+                align: crate::Align::Left,
+                width: None,
+                ..t.clone()
+            }) == t;
+        if self.o.editable && !simple {
+            let j = serde_json::to_string(&t).unwrap_or_default();
+            let _ = write!(s, " data-yarumi-text=\"{}\"", escape(&j));
+        }
+        let head = self.open(o, "text");
+        let mut body = String::new();
+        for l in &lines {
+            let (x, y) = (self.n(l.x), self.n(l.y));
+            // Spaces at the ends would be dropped; they cannot be seen anyway.
+            let text = escape(l.text.trim_end());
+            if one {
+                let _ = write!(s, " x=\"{x}\" y=\"{y}\"");
+                body += &text;
+            } else {
+                let _ = write!(body, "<tspan x=\"{x}\" y=\"{y}\">{text}</tspan>");
+            }
+        }
+        self.line(&format!("<{head}{s}{both}>{body}</text>"));
+    }
+}
+
+fn closed(o: &Object) -> bool {
+    match &o.kind {
+        Kind::Shape(Figure::Line { .. } | Figure::Spiral { .. }) => false,
+        Kind::Shape(Figure::Path(c)) => c.iter().any(|c| c.closed),
+        _ => true,
+    }
+}
+
+fn merge(g: &mut Object, o: Object) {
+    if let Kind::Group(c) = &mut g.kind {
+        c.push(Arc::new(o));
+    }
+}
+
+/// Objects under a transform with perspective, as paths on the page.
+fn bend(o: &Object, m: &Mat3) -> Vec<Object> {
+    let m = m.then_after(&crate::scene::mat(&o.xform));
+    match &o.kind {
+        Kind::Group(c) if o.visible => c.iter().flat_map(|c| bend(c, &m)).collect(),
+        Kind::Group(_) | Kind::Picture(_) => Vec::new(),
+        _ => {
+            let Some(p) = geometry::path(o) else { return Vec::new() };
+            let mut out = o.clone();
+            out.xform = yarumi_document::art::STILL;
+            out.kind = Kind::Shape(Figure::Path(geometry::contours(&crate::moved(&p, &m))));
+            let k = (m.0[0] * m.0[4] - m.0[1] * m.0[3]).abs().sqrt();
+            for l in &mut out.looks {
+                if let Place::Stroke(p) = &mut l.place {
+                    p.width *= k;
+                }
+            }
+            vec![out]
+        }
+    }
+}
+
+/// One drawing by itself, for the clipboard and tests.
+pub fn write_art(a: &Art, width: u32, height: u32, xform: Mat3, o: &Options) -> (String, Vec<String>) {
+    let mut d = Document::new(width, height, yarumi_document::Depth::U8);
+    d.push(super::layer("Drawing", a.clone(), xform));
+    write(&d, o)
+}

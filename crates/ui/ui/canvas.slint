@@ -44,7 +44,7 @@ export component Canvas inherits Rectangle {
             t := Text { text: l.text; color: white; font-size: Theme.fs-small; }
         }
         ta := TouchArea {
-            mouse-cursor: App.cursor == "none" ? none : App.cursor == "grab" ? grab : App.cursor == "move" ? move : App.cursor == "text" ? text : crosshair;
+            mouse-cursor: App.cursor == "none" ? none : App.cursor == "grab" ? grab : App.cursor == "move" ? move : App.cursor == "text" ? text : App.cursor == "default" ? default : crosshair;
             pointer-event(e) => {
                 if e.kind == PointerEventKind.down { root.focus-wanted(); }
                 App.pointer(e.kind == PointerEventKind.down ? "down" : e.kind == PointerEventKind.up ? "up" : e.kind == PointerEventKind.cancel ? "cancel" : "move",

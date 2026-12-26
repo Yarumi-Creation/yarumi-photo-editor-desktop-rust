@@ -15,6 +15,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+use yarumi_document::art::ObjectId;
 use yarumi_document::{ColorSpace, Command, Document, Editor, Layer, LayerId, LayerKind, Plane};
 use yarumi_formats::color::{Converter, Named, Rendering};
 use yarumi_gpu::software::SoftwareCanvas;
@@ -77,6 +78,12 @@ pub struct Doc {
     pub selected: Vec<LayerId>,
     pub mask_active: bool,
     pub folded: HashSet<LayerId>,
+    /// Chosen objects of the active layer's drawing, the last one leading.
+    pub objects: Vec<ObjectId>,
+    /// The group whose parts are being worked on.
+    pub inside: Option<ObjectId>,
+    /// Groups opened in the Objects panel.
+    pub unfolded: HashSet<ObjectId>,
     /// Horizontal ones first in the pair.
     pub guides: Vec<(bool, f64)>,
     pub samples: Vec<(i32, i32)>,
@@ -130,6 +137,14 @@ impl Doc {
         if self.selected.is_empty() {
             self.selected.extend(doc.layers.last().map(|l| l.id));
         }
+        // Objects may be gone after an undo, and they belong to one layer.
+        let art = self.layer().and_then(|l| match &l.kind {
+            LayerKind::Derived { source, .. } => source.art.clone(),
+            _ => None,
+        });
+        let has = |i: &ObjectId| art.as_ref().is_some_and(|a| a.get(*i).is_some());
+        self.objects.retain(has);
+        self.inside = self.inside.filter(has);
         if self.layer().is_none_or(|l| l.mask.is_none()) {
             self.mask_active = false;
         }
@@ -209,7 +224,7 @@ pub struct App {
     /// What is shown under the canvas of the Painting Studio: `film`, `pages` or nothing.
     pub below: &'static str,
     pub stylus: crate::stylus::State,
-    /// The studio last used: `edit` or `paint`.
+    /// The studio last used: `edit`, `paint` or `vector`.
     pub last_studio: &'static str,
     pub dev: develop::State,
     pub lib: library::State,
@@ -329,9 +344,9 @@ impl App {
     pub fn workspace(&self) -> String {
         self.global(|g| g.get_workspace().to_string()).unwrap_or_default()
     }
-    /// Whether documents with layers are on screen, in either studio.
+    /// Whether documents with layers are on screen, in one of the studios.
     pub fn studio(&self) -> bool {
-        ["edit", "paint"].contains(&self.workspace().as_str())
+        ["edit", "paint", "vector"].contains(&self.workspace().as_str())
     }
     /// Show a studio: the one that is open, or the one used last.
     pub fn open_studio(&mut self) {
@@ -352,9 +367,25 @@ impl App {
         match w {
             "edit" => self.last_studio = "edit",
             "paint" => self.last_studio = "paint",
+            "vector" => self.last_studio = "vector",
             _ => {}
         }
+        let was = self.workspace();
+        if w != was && [w, was.as_str()].contains(&"vector") {
+            // An unfinished path means something else in the other studio.
+            self.tool_cancel();
+        }
         self.global(|g| g.set_workspace(w.into()));
+        if w == "vector"
+            && self.board_here().is_none()
+            && let Some(d) = self.dm()
+            && let Some(id) = crate::art::topmost(d.doc())
+        {
+            d.selected = vec![id];
+        }
+        if self.studio() && !tools::fits(w, &self.tool.id) {
+            self.set_tool(if w == "vector" { "arrow" } else { "move" });
+        }
         if w != "develop" {
             self.leave_develop_tools();
         }
@@ -397,6 +428,9 @@ impl App {
             selected: Vec::new(),
             mask_active: false,
             folded: HashSet::new(),
+            objects: Vec::new(),
+            inside: None,
+            unfolded: HashSet::new(),
             guides: Vec::new(),
             samples: Vec::new(),
             photo_id: None,

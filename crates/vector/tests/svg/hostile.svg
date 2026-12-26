@@ -1,0 +1,15 @@
+<?xml version="1.0"?>
+<!DOCTYPE svg [ <!ENTITY file SYSTEM "file:///c:/windows/win.ini"> ]>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="100" height="100" onload="alert(1)">
+  <script>alert(2)</script>
+  <style>@import url("http://example.invalid/x.css"); rect { fill: red }</style>
+  <image href="http://example.invalid/x.png" width="10" height="10"/>
+  <image href="file:///c:/windows/x.png" width="10" height="10"/>
+  <a xlink:href="java&#10;script:alert(3)"><rect id="r" width="50" height="50" onclick="alert(4)"/></a>
+  <a href="https://example.invalid/"><rect y="50" width="50" height="50"/></a>
+  <use href="http://example.invalid/x.svg#a"/>
+  <g id="loop"><use href="#loop"/></g>
+  <foreignObject width="10" height="10"><p xmlns="http://www.w3.org/1999/xhtml">x</p></foreignObject>
+  <rect width="5" height="5"><animate attributeName="x" to="50" dur="1s"/></rect>
+  <circle cx="75" cy="25" r="10" filter="url(#none)"/>
+</svg>

@@ -1,0 +1,125 @@
+import { ListView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { Icons } from "icons.slint";
+import { App, ObjectRow } from "app.slint";
+import { Focus, IconButton, Panel, PanelTabs } from "widgets.slint";
+import { ParamList, ParamBar } from "params.slint";
+import { Canvas } from "canvas.slint";
+import { TabBar, Toolbar, LayersPanel, HistoryPanel, NavigatorPanel, NoDocument, ColorPanel } from "edit.slint";
+
+component ObjectLine inherits Rectangle {
+    in property <ObjectRow> o;
+    callback dropped(int);
+    height: 24px;
+    background: o.selected ? Theme.accent-dim.with-alpha(0.55) : (ta.has-hover ? Theme.panel-alt : transparent);
+    accessible-role: list-item;
+    accessible-label: o.name + ", " + o.kind + (o.visible ? "" : ", hidden") + (o.locked ? ", locked" : "");
+    accessible-item-selected: o.selected;
+    accessible-action-default => { App.object("select", o.id, 0); }
+    ta := TouchArea {
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down { App.object(e.modifiers.control ? "select-add" : e.modifiers.shift ? "select-range" : "select", o.id, 0); }
+            if e.kind == PointerEventKind.up && e.button == PointerEventButton.left && abs(self.mouse-y - self.pressed-y) > 10px { root.dropped(floor((self.mouse-y) / root.height)); }
+        }
+        double-clicked => { name.editing = true; }
+    }
+    if ta.pressed && abs(ta.mouse-y - ta.pressed-y) > 10px: Rectangle { x: 26px; y: floor(ta.mouse-y / root.height) * root.height; height: 2px; width: parent.width - 26px; background: Theme.accent; }
+    IconButton { x: 2px; width: 22px; height: 22px; icon: o.visible ? Icons.eye : Icons.eye-off; icon-size: 14px; tip: o.visible ? "Hide object" : "Show object"; clicked => { App.object("visible", o.id, 0); } }
+    property <length> left: 26px + o.level * 12px;
+    if o.kind == "group": IconButton { x: root.left; width: 16px; height: 22px; icon: o.open ? Icons.down : Icons.right; icon-size: 11px; tip: "Open or close the group"; clicked => { App.object("fold", o.id, 0); } }
+    Path {
+        x: root.left + 18px; width: 14px; height: 14px; viewbox-width: 16; viewbox-height: 16;
+        commands: o.kind == "group" ? Icons.folder : o.kind == "text" ? Icons.letter : o.kind == "picture" ? Icons.picture : o.kind == "path" ? Icons.path : Icons.shape;
+        stroke: Theme.text-dim; stroke-width: 1.2px;
+    }
+    name := Rectangle {
+        in-out property <bool> editing;
+        x: root.left + 38px; width: root.width - self.x - 26px;
+        if !self.editing: HorizontalLayout {
+            spacing: 6px;
+            Text { horizontal-stretch: 1; text: o.name; color: o.visible ? Theme.text : Theme.text-faint; font-size: Theme.fs; overflow: elide; vertical-alignment: center; }
+            Text { text: o.info; color: Theme.text-faint; font-size: 10px; vertical-alignment: center; }
+        }
+        if self.editing: TextInput {
+            text: o.name; color: Theme.text; font-size: Theme.fs; single-line: true; vertical-alignment: center; selection-background-color: Theme.accent;
+            accessible-role: text-input; accessible-label: "Object name";
+            init => { self.focus(); self.select-all(); }
+            accepted => { App.object-name(o.id, self.text); name.editing = false; Focus.returned += 1; }
+            changed has-focus => { if !self.has-focus { name.editing = false; } }
+        }
+    }
+    if o.locked || ta.has-hover: IconButton { x: parent.width - 24px; width: 22px; height: 22px; icon: Icons.lock; icon-size: 13px; active: o.locked; tip: o.locked ? "Unlock object" : "Lock object"; clicked => { App.object("lock", o.id, 0); } }
+}
+
+component ObjectsPanel inherits VerticalLayout {
+    ListView {
+        vertical-stretch: 1;
+        for o[i] in App.objects: ObjectLine { o: o; dropped(d) => { App.object("drop", o.id, i + d); } }
+    }
+    Rectangle {
+        height: 30px;
+        background: Theme.panel-alt;
+        HorizontalLayout {
+            alignment: center;
+            spacing: 2px;
+            padding: 2px;
+            IconButton { icon: Icons.plus; tip: "New drawing on its own layer"; clicked => { App.command("vec-layer"); } }
+            IconButton { icon: Icons.folder; tip: "Group the chosen objects"; clicked => { App.command("vec-group"); } }
+            IconButton { icon: Icons.clip; tip: "Clip with the top object"; clicked => { App.command("vec-clip"); } }
+            IconButton { icon: Icons.copy; tip: "Duplicate objects"; clicked => { App.command("vec-duplicate"); } }
+            IconButton { icon: Icons.up; tip: "Bring forward"; clicked => { App.command("vec-forward"); } }
+            IconButton { icon: Icons.down; tip: "Send backward"; clicked => { App.command("vec-backward"); } }
+            IconButton { icon: Icons.trash; tip: "Delete objects"; clicked => { App.command("vec-delete"); } }
+        }
+    }
+}
+
+export component VectorWorkspace inherits VerticalLayout {
+    callback focus-wanted;
+    if !App.fullscreen: Rectangle {
+        height: 34px;
+        background: Theme.panel;
+        Rectangle { y: parent.height - 1px; height: 1px; background: Theme.border; }
+        ParamBar { scope: "tool"; params: App.tool-params; }
+    }
+    HorizontalLayout {
+        vertical-stretch: 1;
+        if App.panels: Toolbar {}
+        VerticalLayout {
+            horizontal-stretch: 1;
+            if !App.fullscreen: TabBar {}
+            Rectangle {
+                vertical-stretch: 1;
+                Canvas { width: 100%; height: 100%; focus-wanted => { root.focus-wanted(); } }
+                if !App.has-document: NoDocument {}
+            }
+        }
+        if App.panels: Rectangle {
+            width: 300px;
+            VerticalLayout {
+                Panel {
+                    vertical-stretch: 3;
+                    min-height: 160px;
+                    preferred-height: 430px;
+                    VerticalLayout {
+                        top := PanelTabs { titles: [App.object-title == "" ? "Object" : App.object-title, "Colour", "View"]; }
+                        if top.current == 0: ParamList { vertical-stretch: 1; scope: "object"; params: App.object-params; }
+                        if top.current == 1: ColorPanel {}
+                        if top.current == 2: NavigatorPanel {}
+                    }
+                }
+                Panel {
+                    vertical-stretch: 2;
+                    min-height: 170px;
+                    preferred-height: 320px;
+                    VerticalLayout {
+                        low := PanelTabs { titles: ["Objects", "Layers", "History"]; }
+                        if low.current == 0: ObjectsPanel { vertical-stretch: 1; }
+                        if low.current == 1: LayersPanel { vertical-stretch: 1; }
+                        if low.current == 2: HistoryPanel { vertical-stretch: 1; }
+                    }
+                }
+            }
+        }
+    }
+}

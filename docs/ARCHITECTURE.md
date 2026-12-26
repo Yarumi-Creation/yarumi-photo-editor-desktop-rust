@@ -5,7 +5,7 @@ app ── ui (Slint)                       the window, tools, commands, jobs
  ├── gpu                                canvas on wgpu, and its processor twin
  ├── develop ── formats                 photos: RAW decoding, developing
  ├── library ── formats                 catalog, import, sidecars
- ├── vector                             text, shapes, SVG
+ ├── vector                             drawings, text, shapes, SVG
  ├── merge                              HDR, panorama, focus, average
  ├── extend                             WebAssembly filters, ONNX models
  ├── pen                                pressure, tilt and buttons of drawing tablets
@@ -26,6 +26,13 @@ Old steps are dropped by count and by memory use.
 Layers hold pixels, a colour, a gradient, an adjustment, a group, or something *derived*: a recipe (text, shape, developed
 photo) with cached pixels. Derived pixels are recomputed off the window's thread and patched in without adding a step.
 Effects work the same way.
+
+## Drawings
+
+`document::art` is the vector model: a tree of objects, each with a transform, its figure, path, text or group, and a list of fills and
+strokes. A drawing is a derived layer whose recipe holds that tree, so history, blending, masks, saving and export needed nothing new.
+`vector::scene` renders the tree to tiles, `vector::geometry` does the measuring and transforming, and `vector::svg` reads and writes.
+The tree is checked and repaired when a file is opened. The application side is in `art`.
 
 ## Painting
 

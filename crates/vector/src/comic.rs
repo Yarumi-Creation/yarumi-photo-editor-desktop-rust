@@ -553,6 +553,8 @@ mod tests {
             spec: serde_json::to_value(spec).unwrap(),
             xform: Mat3::translate(at.0, at.1),
             stale: false,
+            art: None,
+            drawn: Default::default(),
         };
         let r = Rect::new(0, 0, 400, 300);
         crate::render(&s, r, Depth::U8).unwrap().to_raster(r)
