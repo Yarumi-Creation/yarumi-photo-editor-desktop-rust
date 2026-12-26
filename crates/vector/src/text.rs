@@ -148,6 +148,11 @@ impl TextSpec {
         }
         s
     }
+    /// Every font it asks for.
+    pub fn fonts(&self) -> Vec<String> {
+        let own = self.spans.iter().filter_map(|s| s.font.clone());
+        [self.font.clone()].into_iter().chain(own).collect()
+    }
     /// Style some of the letters; what `f` leaves empty stays as it was in the rest of the text.
     pub fn style(&mut self, from: usize, to: usize, f: impl Fn(&mut Span)) {
         let cut = |i: usize| {
@@ -264,6 +269,17 @@ static FONTS: LazyLock<Mutex<(FontSystem, SwashCache)>> =
 
 fn fonts() -> std::sync::MutexGuard<'static, (FontSystem, SwashCache)> {
     FONTS.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// The font of texts that name none.
+pub fn usual() -> Option<String> {
+    use cosmic_text::fontdb::{Family, Query};
+    let f = fonts();
+    let id = f.0.db().query(&Query {
+        families: &[Family::SansSerif],
+        ..Default::default()
+    })?;
+    Some(f.0.db().face(id)?.families.first()?.0.clone())
 }
 
 /// Installed font families, sorted.

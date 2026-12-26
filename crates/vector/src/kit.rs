@@ -87,6 +87,17 @@ pub fn paint(l: &mut Look, s: &Swatch, frame: Rect) {
             Arc::make_mut(&mut t).xform = old.xform;
             Paint::Tile(t)
         }
+        (Paint::Net(new), _) => {
+            // A net has the size it was made with; it is stretched over the new object.
+            let mut p = Paint::Net(new.clone());
+            let r = crate::net::frame(new);
+            let k = [r.width(), r.height()].map(|v| if v > 1e-9 { 1.0 / v } else { 1.0 });
+            let m = Affine::translate((frame.x0, frame.y0))
+                * Affine::scale_non_uniform(frame.width() * k[0], frame.height() * k[1])
+                * Affine::translate((-r.x0, -r.y0));
+            crate::make::place(&mut p, m);
+            p
+        }
         (p, _) => p.clone(),
     };
     l.swatch = Some(s.id);
@@ -242,7 +253,15 @@ pub fn remove_text_style(d: &mut Document, id: KitId) {
 fn alike(a: &Object, b: &Object) -> bool {
     let rest = |o: &Object| {
         (
-            o.visible, o.locked, o.xform, o.opacity, o.blend, o.combine, o.symbol, o.style,
+            o.visible,
+            o.locked,
+            o.xform,
+            o.opacity,
+            o.blend,
+            o.combine,
+            o.symbol,
+            o.style,
+            o.make.clone(),
         )
     };
     let more = |o: &Object| (o.name.clone(), o.clip.clone(), o.mask.clone());

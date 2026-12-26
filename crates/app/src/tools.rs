@@ -95,6 +95,7 @@ pub const TOOLS: &[Tool] = &[
     t!("freehand" "Pencil" "N" "M 2 14 L 3 10.5 L 11.5 2 L 14 4.5 L 5.5 13 Z M 2 5 Q 4 1 6 4 Q 7 6 9 3" "Draw freely; the line becomes a path. End where you began to close it."),
     t!("ink" "Vector brush" "B" "M 2 14 Q 6 14 6 11 Q 5 9 3.5 10 Q 2.5 11 2 14 M 6 10.5 L 13.5 2 L 14 2.5 L 6.5 11.5 M 9 14 L 11 14 M 10 13 L 10 15" "Draw; the line stays an editable path. The pressure of a pen becomes its width."),
     t!("width" "Width" "Shift+W" "M 1.5 8 Q 8 1 14.5 8 Q 8 15 1.5 8 M 8 4.6 L 8 11.4" "Pull away from a line to make it wider or thinner there. Double-click a point to remove it."),
+    t!("net" "Warp and mesh" "Shift+M" "M 2 3 Q 8 1 14 3 Q 12 8 14 13 Q 8 11 2 13 Q 4 8 2 3 M 8 2 Q 7 7 8 12 M 3 8 Q 8 6.5 13 8" "Drag the points of a warp, a perspective or a colour mesh. Double-click a mesh to add lines."),
     t!("rub" "Vector eraser" "E" "M 6 13.5 L 2 9.5 L 9 2.5 L 14 7.5 L 8 13.5 Z M 5 6.5 L 10 11.5 M 8 13.5 L 14 13.5" "Rubs parts of the chosen objects away, or of all when nothing is chosen. What it touches becomes plain shapes."),
     t!("builder" "Shape builder" "M" "M 6 2 Q 10 2 10 6 Q 10 10 6 10 Q 2 10 2 6 Q 2 2 6 2 M 10 6 Q 14 6 14 10 Q 14 14 10 14 Q 6 14 6 10 M 7 7 L 9 9" "Choose overlapping objects, then drag across areas to join them. Alt removes them. Shift+click chooses more objects."),
     t!("knife" "Knife" "K" "M 2 14 L 10 6 L 14 2 Q 14.5 6 11 9 L 7 11 M 10 6 L 12 8" "Drag across objects to cut them; Shift cuts straight. With nothing chosen it cuts everything on its way."),
@@ -177,6 +178,7 @@ pub enum Drag {
     Nodes(Box<crate::nodes::NodeGrip>),
     Sheet(Box<crate::sheets::SheetGrip>),
     Width(Box<crate::looks::WidthGrip>),
+    Points(Box<crate::shaping::NetGrip>),
     /// A line of the vector brush.
     Ink(Vec<Sample>),
     /// Choosing the objects in an area.
@@ -488,6 +490,7 @@ const VECTOR_TOOLS: &[&str] = &[
     "freehand",
     "ink",
     "width",
+    "net",
     "line",
     "rect",
     "ellipse",
@@ -504,6 +507,7 @@ const VECTOR_TOOLS: &[&str] = &[
     "artboard",
     "eyedropper",
     "measure",
+    "guide",
     "crop",
     "hand",
     "zoom",
@@ -511,7 +515,7 @@ const VECTOR_TOOLS: &[&str] = &[
 ];
 const VECTOR_ONLY: &[&str] = &[
     "arrow", "node", "freehand", "builder", "knife", "scissors", "arc", "spiral", "grid", "artboard", "ink", "width",
-    "rub",
+    "net", "rub",
 ];
 
 /// Whether a tool can be used in a studio.
@@ -610,6 +614,15 @@ pub fn params(a: &App) -> Vec<Param> {
                 all(),
             ]);
         }
+        "net" => v.push(p::tip(
+            p::choice(
+                "net-what",
+                "Points of",
+                ["Warp", "Colour mesh"],
+                t.opt("net-what") as usize,
+            ),
+            "Where an object has both",
+        )),
         "gradient" if a.in_vector() => {
             let kinds = ["Linear", "Radial", "Conic"];
             v.push(p::choice("ramp-kind", "New ones", kinds, t.opt("ramp-kind") as usize));
@@ -1170,6 +1183,7 @@ impl App {
                 "node" => self.node_double(p),
                 "gradient" if self.in_vector() => self.ramp_double(p),
                 "width" => self.width_double(p),
+                "net" => self.net_double(p),
                 _ => {}
             },
             ("cancel", _) => {
@@ -1218,6 +1232,7 @@ impl App {
             "freehand" | "knife" | "rub" => self.tool.drag = Drag::Path(vec![p]),
             "ink" => self.tool.drag = Drag::Ink(std::mem::take(&mut self.stylus.samples)),
             "width" => self.width_down(p),
+            "net" => self.net_down(p, shift),
             "scissors" => self.snip(p),
             "builder" => self.build_down(p, shift),
             "text" | "rect" | "ellipse" | "polygon" | "line" | "arc" | "spiral" | "grid" if vector => {
@@ -1392,6 +1407,7 @@ impl App {
             Drag::None => {}
             Drag::Nodes(_) => self.node_drag(p, shift, alt),
             Drag::Width(_) => self.width_drag(p),
+            Drag::Points(_) => self.net_drag(p),
             Drag::Ink(v) => {
                 for s in std::mem::take(&mut self.stylus.samples) {
                     if v.last().is_none_or(|l| (l.x - s.x).hypot(l.y - s.y) > 0.3) {
@@ -1402,12 +1418,16 @@ impl App {
             Drag::Objects(_) => self.object_drag(p, shift, alt),
             Drag::Sheet(_) => self.sheet_drag(p, shift, alt),
             Drag::Area { to, .. } => *to = p,
-            Drag::New { from, to, center } => {
+            Drag::New { from, center, .. } => {
                 let (from, line) = (*from, self.tool.id == "line");
                 *center = alt;
                 let d = sub(p, from);
+                let held = (line && !shift && !ctrl).then(|| self.along_guides(from, p)).flatten();
+                let Drag::New { to, .. } = &mut self.tool.drag else {
+                    return;
+                };
                 *to = match shift {
-                    false => p,
+                    false => held.unwrap_or(p),
                     true if line => {
                         let a = (d.1.atan2(d.0) / (PI / 4.0)).round() * PI / 4.0;
                         let l = d.0.hypot(d.1);
@@ -1561,6 +1581,7 @@ impl App {
             Drag::Sheet(g) => self.sheet_drop(&g),
             Drag::Nodes(g) => self.node_drop(&g),
             Drag::Width(g) => self.width_drop(&g),
+            Drag::Points(g) => self.net_drop(&g, shift),
             Drag::Ink(v) => self.draw_ink(&v),
             Drag::Area { from, to } => {
                 if dist(from, to) < self.reach(3.0) {
@@ -2805,7 +2826,23 @@ impl App {
         Some((l.id, source.clone(), s, nodes, m))
     }
 
+    /// Where a line from here to there runs along a perspective or isometric guide.
+    fn along_guides(&self, from: P, to: P) -> Option<P> {
+        if !self.in_vector() || self.tool.opt("follow") < 0.5 {
+            return None;
+        }
+        let list = &self.d()?.doc().assists;
+        let mut s = yarumi_document::assist::Snap::new(list, [from.0, from.1], self.reach(12.0))?;
+        let (_, q) = s.at([to.0, to.1])?;
+        // A line that clearly goes elsewhere is left alone.
+        let q = (q[0], q[1]);
+        (dist(q, to) < self.reach(10.0)).then_some(q)
+    }
     fn pen_down(&mut self, p: P) {
+        let p = match self.tool.pen.last().map(|n| (n.at[0], n.at[1])) {
+            Some(q) => self.along_guides(q, p).unwrap_or(p),
+            None => p,
+        };
         let r = self.reach(7.0);
         let near = |q: [f64; 2]| dist((q[0], q[1]), p) < r;
         if self.tool.pen.is_empty()

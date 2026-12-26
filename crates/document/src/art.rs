@@ -87,6 +87,9 @@ pub struct Object {
     /// Makes a group one shape out of what it holds, drawn with the group's own fills and strokes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub combine: Option<Combine>,
+    /// Makes a group draw something generated from what it holds, for as long as this is here.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub make: Option<Arc<Make>>,
     /// The symbol of the document a group is a copy of.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub symbol: Option<KitId>,
@@ -120,6 +123,114 @@ pub enum Combine {
     Subtract,
     /// Where an odd number of shapes lie.
     Exclude,
+}
+
+/// What a group generates.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum Make {
+    /// Shapes between each object and the next. Along a line, the topmost object is that line and is not shown.
+    Blend { steps: u32, along: bool },
+    /// Everything in the group again and again.
+    Copies(Copies),
+    /// Drawn from its own table; the group holds nothing.
+    Chart(Chart),
+}
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub enum Copies {
+    /// `x` and `y` go from one copy to the next, `shift` moves every other row by a share of `x`.
+    Grid {
+        columns: u32,
+        rows: u32,
+        x: f64,
+        y: f64,
+        shift: f64,
+    },
+    /// Around a middle `r` below the first copy.
+    Ring { n: u32, r: f64, sweep: f64, turn: bool },
+    /// To the right, below, or both, with a gap between.
+    Mirror { across: bool, down: bool, gap: f64 },
+    /// Along the topmost object, which is not shown.
+    Line { n: u32, turn: bool },
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ChartKind {
+    Bars,
+    Stacked,
+    /// Bars from left to right.
+    Across,
+    Lines,
+    Area,
+    Pie,
+    Donut,
+    /// Each row a point: its first number across, the others up.
+    Scatter,
+    /// Boxes joined by arrows, from rows of "from, to, words".
+    Flow,
+    /// Boxes below the one they belong to, from rows of "name, above, words".
+    Tree,
+}
+/// Lengths are in the object's own units.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Chart {
+    pub kind: ChartKind,
+    /// The table as text: a heading, then one row per line, split by tabs, semicolons or commas.
+    pub table: String,
+    pub w: f64,
+    pub h: f64,
+    /// For the first series, the second and so on, then from the start again.
+    pub colors: Vec<Rgba>,
+    /// Letters and axes.
+    pub ink: Rgba,
+    #[serde(default)]
+    pub font: String,
+    pub size: f64,
+    #[serde(default)]
+    pub title: String,
+    pub legend: bool,
+    /// The numbers beside what they are drawn as.
+    pub values: bool,
+    pub grid: bool,
+    /// Between groups of bars, or between boxes, as a share of the room.
+    pub gap: f64,
+    /// The ends of the axis of values, instead of what fits the numbers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub low: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub high: Option<f64>,
+}
+pub const MAX_STEPS: u32 = 200;
+/// Longer tables are refused.
+pub const MAX_TABLE: usize = 1 << 20;
+impl Make {
+    fn is_sound(&self) -> bool {
+        let ok = |v: &[f64]| v.iter().all(|v| v.is_finite() && v.abs() < 1e9);
+        match self {
+            Make::Blend { steps, .. } => *steps <= MAX_STEPS,
+            Make::Copies(Copies::Grid {
+                columns,
+                rows,
+                x,
+                y,
+                shift,
+            }) => columns.saturating_mul(*rows) <= MAX_COPIES && ok(&[*x, *y, *shift]),
+            Make::Copies(Copies::Ring { n, r, sweep, .. }) => *n <= MAX_COPIES && ok(&[*r, *sweep]),
+            Make::Copies(Copies::Mirror { gap, .. }) => ok(&[*gap]),
+            Make::Copies(Copies::Line { n, .. }) => *n <= MAX_COPIES,
+            Make::Chart(c) => {
+                ok(&[c.w, c.h, c.size, c.gap, c.low.unwrap_or(0.0), c.high.unwrap_or(0.0)])
+                    && c.table.len() <= MAX_TABLE
+                    && c.colors.iter().chain([&c.ink]).flatten().all(|v| v.is_finite())
+            }
+        }
+    }
+    pub fn label(&self) -> &'static str {
+        match self {
+            Make::Blend { .. } => "Blend",
+            Make::Copies(_) => "Copies",
+            Make::Chart(c) if matches!(c.kind, ChartKind::Flow | ChartKind::Tree) => "Diagram",
+            Make::Chart(_) => "Chart",
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -321,6 +432,7 @@ impl Look {
                         && r.stops.is_sorted_by(|a, b| a.at <= b.at)
                         && r.focus.is_none_or(|f| ok(&f))
                 }
+                Paint::Net(n) => n.is_sound(),
                 Paint::Tile(t) => {
                     ok(&[t.w, t.h, t.shift])
                         && ok(&t.xform)
@@ -410,6 +522,13 @@ pub enum What {
     Bulge {
         by: f64,
     },
+    /// Bent by a net. Its points are shares of the box, row by row, one more than cells each way.
+    Net {
+        cells: [u32; 2],
+        points: Vec<[f64; 2]>,
+    },
+    /// Seen at an angle: where the corners of the box go, as shares of it, from the top left clockwise.
+    Corners([[f64; 2]; 4]),
     /// Moved about the middle; with copies the object stays and each copy is moved once more than the last.
     Repeat {
         x: f64,
@@ -431,6 +550,8 @@ impl What {
             What::Twist { .. } => "Twist",
             What::Wave { .. } => "Wave",
             What::Bulge { .. } => "Bulge",
+            What::Net { .. } => "Warp",
+            What::Corners(_) => "Perspective",
             What::Repeat { .. } => "Transform and repeat",
             What::Pixels(e) => e.kind.label(),
         }
@@ -450,6 +571,13 @@ impl What {
                 copies,
             } if *copies <= MAX_COPIES => vec![*x, *y, *angle, *scale],
             What::Repeat { .. } => return false,
+            What::Net { cells: [c, r], points } => {
+                if !(1..=16).contains(c) || !(1..=16).contains(r) || points.len() != ((c + 1) * (r + 1)) as usize {
+                    return false;
+                }
+                points.iter().flatten().copied().collect()
+            }
+            What::Corners(q) => q.iter().flatten().copied().collect(),
             What::Pixels(e) => e.params.iter().map(|v| *v as f64).collect(),
         };
         v.iter().all(|v| v.is_finite() && v.abs() < 1e9)
@@ -588,6 +716,49 @@ pub enum Paint {
     Flat(Rgba),
     Ramp(Ramp),
     Tile(Arc<Tile>),
+    Net(Arc<Net>),
+}
+
+/// A gradient over a net of points, each with its colour. In the coordinates of the painted object.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Net {
+    pub cells: [u32; 2],
+    /// Row by row, one more than cells each way.
+    pub knots: Vec<Knot>,
+}
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Knot {
+    pub at: [f64; 2],
+    pub color: Rgba,
+    /// From the point to its handles left, up, right and down; without them the lines are as smooth as they can be.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub arms: Option<[[f64; 2]; 4]>,
+}
+pub const MAX_NET: u32 = 32;
+impl Net {
+    pub fn index(&self, i: usize, j: usize) -> usize {
+        j * (self.cells[0] as usize + 1) + i
+    }
+    pub fn is_sound(&self) -> bool {
+        let ok = |v: &[f64]| v.iter().all(|v| v.is_finite() && v.abs() < 1e12);
+        let [c, r] = self.cells;
+        (1..=MAX_NET).contains(&c)
+            && (1..=MAX_NET).contains(&r)
+            && self.knots.len() == ((c + 1) * (r + 1)) as usize
+            && self
+                .knots
+                .iter()
+                .all(|k| ok(&k.at) && k.color.iter().all(|v| v.is_finite()) && k.arms.iter().flatten().all(|a| ok(a)))
+    }
+    /// The colour in the middle, where only one can be shown.
+    pub fn sample(&self) -> Rgba {
+        let n = self.knots.len().max(1) as f32;
+        let sum = self
+            .knots
+            .iter()
+            .fold([0.0; 4], |s: Rgba, k| std::array::from_fn(|i| s[i] + k.color[i]));
+        sum.map(|v| v / n)
+    }
 }
 
 /// Objects repeated over the plane.
@@ -716,6 +887,7 @@ impl Object {
             blend: BlendMode::Normal,
             kind,
             combine: None,
+            make: None,
             symbol: None,
             style: None,
             looks: Vec::new(),
@@ -730,7 +902,7 @@ impl Object {
         match &self.kind {
             Kind::Group(_) if self.symbol.is_some() => "Symbol",
             Kind::Group(_) if self.combine.is_some() => "Combined shape",
-            Kind::Group(_) => "Group",
+            Kind::Group(_) => self.make.as_ref().map_or("Group", |m| m.label()),
             Kind::Shape(f) => f.label(),
             Kind::Text(_) => "Text",
             Kind::Picture(_) => "Picture",
@@ -751,6 +923,7 @@ impl Object {
                 Paint::Flat(c) => one(c),
                 Paint::Ramp(r) => r.stops.iter_mut().for_each(|s| one(&mut s.color)),
                 Paint::Tile(t) => all(&mut Arc::make_mut(t).parts),
+                Paint::Net(n) => Arc::make_mut(n).knots.iter_mut().for_each(|k| one(&mut k.color)),
             }
             if let Place::Stroke(Pen { brush: Some(b), .. }) = &mut l.place {
                 all(&mut Arc::make_mut(b).parts);
@@ -760,6 +933,9 @@ impl Object {
             if let What::Pixels(e) = &mut e.what {
                 e.colors = e.colors.map(f);
             }
+        }
+        if let Some(Make::Chart(c)) = self.make.as_mut().map(Arc::make_mut) {
+            c.colors.iter_mut().chain([&mut c.ink]).for_each(one);
         }
         // A mask's brightness is a number, not a colour that is seen: it stays.
         if let Kind::Group(c) = &mut self.kind {
@@ -790,6 +966,7 @@ impl Object {
             && self.opacity.is_finite()
             && self.looks.iter().all(|l| l.sound(depth))
             && self.effects.iter().all(|e| e.what.is_sound())
+            && self.make.as_ref().is_none_or(|m| m.is_sound())
             && self.clip.iter().chain(&self.mask).all(|o| o.sound(depth + 1))
             && match &self.kind {
                 Kind::Group(_) => true,

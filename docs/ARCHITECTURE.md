@@ -33,11 +33,14 @@ Effects work the same way.
 strokes. A drawing is a derived layer whose recipe holds that tree, so history, blending, masks, saving and export needed nothing new.
 `vector::scene` renders the tree to tiles, `vector::geometry` does the measuring and transforming, and `vector::svg` reads and writes.
 `vector::combine` joins areas (with linesweeper), `vector::pathfinder` makes objects from that, and `vector::nodes` edits points.
-`vector::live` bends outlines for live effects, `vector::ink` lays out widths, arrowheads and brushes, `vector::stock` has the patterns and
+`vector::live` bends outlines for live effects, `vector::ink` lays out widths, arrowheads and brushes, `vector::make` bends whole objects and makes blends and copies, `vector::chart` draws tables, `vector::net` paints gradient meshes, `vector::stock` has the patterns and
 brushes that come along, and `vector::autotrace` turns pixels into shapes. `svg::source` ties each object to its part of the text and keeps
 objects whose text did not change, `svg::words` colours and checks the text, `svg::tidy` makes it smaller, `svg::share` gives it as code. All of them run when a drawing is shown; the tree keeps the settings.
-The tree is checked and repaired when a file is opened. The application side is in `art`, `looks` (effects, brushes, tracing), `nodes`, `sheets` (artboards, aligning,
+The tree is checked and repaired when a file is opened. The application side is in `art`, `looks` (effects, brushes, tracing), `shaping` (warps, meshes, charts), `print` (PDF), `nodes`, `sheets` (artboards, aligning,
 snapping), `assets` and `letters`.
+
+PDF goes through SVG both ways in `formats::vector_pdf`: krilla writes pages from it and hayro turns pages into it, so there is one reader and one
+writer of drawings. Fonts are those of the system; none come with the program.
 
 `document::kit` holds what the drawings of a document share. Objects keep a copy of the colours, looks or parts they refer to, so drawing
 never looks anything up; `vector::kit` changes the copies when the original changes. A step that changed one copy of a symbol makes that

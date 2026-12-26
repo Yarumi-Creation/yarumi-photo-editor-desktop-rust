@@ -57,6 +57,34 @@ stretched along the line, repeated along it, or scattered around it. The line st
 with pen pressure; no real tablet was tried. **Width** (Shift+W) pulls a line wider or thinner at a point. **Vector eraser** (E) rubs
 parts away, and what it touches becomes plain shapes.
 
+## Warps and perspective
+
+**Object → Warp** lays a net of handles over the chosen objects, with presets such as arc, flag and bulge; **Perspective** gives them four corners.
+**Warp and mesh** (Shift+M) drags the points. Both are effects like the others: the shape, text or group under them stays as it was and can
+be edited or freed at any time. Curves stay curves: a bent line is off by at most a five-thousandth of the size of the whole. Pictures inside a warped group are not bent; the program says so.
+
+**Arrange** has grids for one, two and three vanishing points and an isometric one, which lines and pen points follow, and lays flat drawings on the three
+isometric planes.
+
+## Gradient meshes
+
+Choose **Gradient mesh** as a paint: a net of points over the shape, each with its colour. With **Warp and mesh** drag points and
+their handles, choose a point to colour it in the panel, double-click a line to add another across, and Delete to remove one. No other format here has such
+meshes. SVG and PDF get them as pictures cut to the shape, or as many small flat shapes: the export asks which.
+
+## Blends and repeats
+
+**Blend** (Ctrl+Alt+B) puts shapes between the chosen ones, changing outline, colours and strokes step by step, straight or along a line.
+**Repeat** makes rows and columns, rings, mirrored copies or copies along a line. The originals stay in the group and the rest follows them.
+**Expand blends, copies and warps** turns the result into ordinary objects.
+
+## Charts and diagrams
+
+**Object → New chart or diagram…** draws bars, stacked and horizontal bars, lines, areas, pies, donuts, scatter plots, flow charts and
+organisation charts from a table: typed, pasted, or read from CSV, tab-separated text or JSON. The chart stays tied to its table: a double click opens it again. Lengths and
+angles follow the numbers exactly; axes of bars start at zero unless you set their ends, and what cannot be drawn (words where a number belongs, negative parts of a
+pie) is named instead of guessed. Expand it to change single parts.
+
 ## Tracing a picture
 
 **Object → Trace a picture…** makes shapes from the pixels that are visible: colours, greys, black and white, a silhouette or centre
@@ -125,6 +153,22 @@ Zoomed in, drawings are drawn again at the size they are looked at. Documents wi
 - **Take assets from a project** adds what another project has. Copying objects to another document brings their assets along.
 
 With two objects chosen the panel shows the contrast of their colours after WCAG 2.
+
+## PDF and printing
+
+**File → Export as PDF** writes the canvas or artboards, one page each, as shapes and text. Pages carry their trim and bleed size, and can have
+crop and registration marks. The size on paper comes from the pixels per inch. Text keeps its font, of which only the letters used go into the file; where a
+font's maker forbids that, or if you ask for it, letters become outlines. Shadows and blurs become pictures at 300 per inch.
+
+The dialog lists what a print shop would complain about: missing fonts, no bleed or objects that stop short of it, coarse pictures, hairlines, artboards over the edge,
+transparency and converted colours. It is a help, not a certificate.
+
+**Not supported:** CMYK, spot colours, overprint and the PDF/X standards. Colours are RGB with the sRGB profile. The black of the marks is RGB black too, so it is no
+true registration colour.
+
+PDF files open as drawings, each page on its own artboard, up to 60 pages. Letters come as shapes. Illustrator files open when they were saved with
+"PDF compatible", and show what that part holds, not Illustrator's own layers and effects. EPS is a program that would have to be run, and is refused with that
+explanation. Files with a password are not opened.
 
 ## SVG
 

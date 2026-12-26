@@ -7,7 +7,7 @@ use std::collections::HashSet;
 use std::fmt::Write;
 use std::sync::Arc;
 use yarumi_document::art::{
-    Art, Cap, CornerKind, Figure, Join, Kind, Look, Object, Paint, Pen, Place, Ramp, RampKind, Side, Spread, Stop,
+    Art, Cap, CornerKind, Figure, Join, Kind, Look, Net, Object, Paint, Pen, Place, Ramp, RampKind, Side, Spread, Stop,
     Tile, What, to_base64,
 };
 use yarumi_document::effects::{self, EffectKind};
@@ -28,6 +28,8 @@ pub struct Options<'a> {
     pub editable: bool,
     /// For the source editor: marks which object each element shows, and keeps live settings out of the way.
     pub source: bool,
+    /// Gradient nets as this many flat shapes across each cell; without it they are pictures inside the file.
+    pub nets: Option<usize>,
     /// Letters as outlines: the same everywhere, but no longer text.
     pub outlines: bool,
     /// Pictures for the layers that are not vectors; without it they are left out.
@@ -41,6 +43,7 @@ impl Default for Options<'_> {
             editable: true,
             source: false,
             outlines: false,
+            nets: None,
             pixels: None,
         }
     }
@@ -551,6 +554,51 @@ impl Writer<'_> {
         format!(" filter=\"url(#{id})\"")
     }
 
+    /// A gradient net as a picture that is a pattern of one copy.
+    fn net(&mut self, n: &Net, shift: Affine) -> String {
+        self.note(
+            "Gradient meshes do not exist in SVG and became pictures; they can also be written as many flat shapes",
+        );
+        let id = self.id("mesh");
+        let r = crate::net::frame(n);
+        let png = crate::net::picture(n, 1024.0).and_then(|(r, _)| {
+            let px: Vec<u8> = r
+                .data
+                .iter()
+                .flatten()
+                .map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8)
+                .collect();
+            let mut v = std::io::Cursor::new(Vec::new());
+            image::write_buffer_with_format(
+                &mut v,
+                &px,
+                r.width,
+                r.height,
+                image::ExtendedColorType::Rgba8,
+                image::ImageFormat::Png,
+            )
+            .ok()?;
+            Some(to_base64(&v.into_inner()))
+        });
+        let (x, y, w, h) = (num(r.x0, 5), num(r.y0, 5), num(r.width(), 5), num(r.height(), 5));
+        let place = if shift == Affine::IDENTITY {
+            String::new()
+        } else {
+            format!(" patternTransform=\"{}\"", self.matrix(shift))
+        };
+        self.define(|s| {
+            s.line(&format!("<pattern id=\"{id}\" patternUnits=\"userSpaceOnUse\" x=\"{x}\" y=\"{y}\" width=\"{w}\" height=\"{h}\"{place}>"));
+            s.level += 1;
+            s.line(&format!(
+                "<image width=\"{w}\" height=\"{h}\" preserveAspectRatio=\"none\" href=\"data:image/png;base64,{}\"/>",
+                png.unwrap_or_default()
+            ));
+            s.level -= 1;
+            s.line("</pattern>");
+        });
+        id
+    }
+
     fn tile(&mut self, t: &Arc<Tile>, shift: Affine) -> String {
         if let Some(k) = self.tiles.iter().find(|k| k.0 == *t && k.1 == shift) {
             return k.2.clone();
@@ -606,10 +654,8 @@ impl Writer<'_> {
 
     fn outlines(&mut self, o: &Object, m: Affine) {
         let m = m * Affine::new(o.xform);
-        if let Kind::Group(c) = &o.kind
-            && o.combine.is_none()
-        {
-            return c.iter().for_each(|c| self.outlines(c, m));
+        if matches!(o.kind, Kind::Group(_)) && o.combine.is_none() {
+            return crate::make::held(o).iter().for_each(|c| self.outlines(c, m));
         }
         let Some(p) = geometry::path(o) else { return };
         let rule = if geometry::evenodd(o) {
@@ -626,11 +672,13 @@ impl Writer<'_> {
         let looks: Vec<&Look> = o.looks.iter().filter(|l| l.on).collect();
         let fills = looks.iter().filter(|l| l.pen().is_none()).count();
         o.combine.is_some()
+            || o.make.is_some()
             || !o.effects.is_empty()
             || looks.iter().any(|l| {
                 l.pen()
                     .is_some_and(|p| crate::ink::is_special(p) || p.side != Side::Center && closed(o))
                     || matches!(&l.paint, Paint::Ramp(r) if r.kind == RampKind::Conic)
+                    || matches!(l.paint, Paint::Net(_))
             })
             || !matches!(o.kind, Kind::Picture(_)) && (fills > 1 || looks.len() - fills > 1)
     }
@@ -659,6 +707,7 @@ impl Writer<'_> {
     }
     fn written(&mut self, o: &Object) {
         let live = o.combine.is_some()
+            || o.make.is_some()
             || crate::live::changes(o)
             || o.looks
                 .iter()
@@ -670,6 +719,27 @@ impl Writer<'_> {
                 Ok(p) => self.written(&Object { id: o.id, ..p }),
                 Err(e) => self.note(format!("{}: {e}", if o.name.is_empty() { o.label() } else { &o.name })),
             };
+        }
+        if let Some(n) = self.o.nets
+            && !matches!(o.kind, Kind::Group(_) | Kind::Picture(_))
+            && o.looks
+                .iter()
+                .any(|l| l.on && l.pen().is_none() && matches!(l.paint, Paint::Net(_)))
+        {
+            self.note("Gradient meshes became many flat shapes");
+            let p = geometry::path(o).unwrap_or_default();
+            let parts = o.looks.iter().filter(|l| l.on).map(|l| match &l.paint {
+                Paint::Net(net) if l.pen().is_none() => crate::pathfinder::netted(net, &p, l, n),
+                _ => {
+                    let mut one = Object::new(o.kind.clone());
+                    one.looks = vec![l.clone()];
+                    one
+                }
+            });
+            let mut g = o.clone();
+            g.kind = Kind::Group(parts.map(Arc::new).collect());
+            g.looks.clear();
+            return self.written(&g);
         }
         let m = Affine::new(o.xform);
         if let Kind::Group(c) = &o.kind {
@@ -870,6 +940,11 @@ impl Writer<'_> {
                 }
                 Paint::Ramp(r) => {
                     let id = self.ramp(r, shift);
+                    let _ = write!(s, " {name}=\"url(#{id})\"");
+                    l.opacity
+                }
+                Paint::Net(n) => {
+                    let id = self.net(n, shift);
                     let _ = write!(s, " {name}=\"url(#{id})\"");
                     l.opacity
                 }
@@ -1113,7 +1188,9 @@ fn merge(g: &mut Object, o: Object) {
 fn bend(o: &Object, m: &Mat3) -> Vec<Object> {
     let m = m.then_after(&crate::scene::mat(&o.xform));
     match &o.kind {
-        Kind::Group(c) if o.visible && o.combine.is_none() => c.iter().flat_map(|c| bend(c, &m)).collect(),
+        Kind::Group(_) if o.visible && o.combine.is_none() => {
+            crate::make::held(o).iter().flat_map(|c| bend(c, &m)).collect()
+        }
         Kind::Picture(_) => Vec::new(),
         _ => {
             let Some(p) = geometry::path(o) else { return Vec::new() };

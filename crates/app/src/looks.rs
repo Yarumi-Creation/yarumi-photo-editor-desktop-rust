@@ -76,6 +76,17 @@ fn offered(o: &Object) -> Vec<What> {
         v = outline_effects(size);
     }
     if !matches!(o.kind, Kind::Picture(_)) {
+        if v.is_empty() {
+            v = vec![
+                What::Twist { angle: 45.0 },
+                What::Wave {
+                    size: size / 20.0,
+                    length: size / 3.0,
+                },
+                What::Bulge { by: 0.3 },
+            ];
+        }
+        v.extend(crate::shaping::warps());
         v.push(repeat(size));
     }
     let kinds = EffectKind::STYLES.iter().chain(EffectKind::FILTERS);
@@ -116,6 +127,7 @@ pub fn set_effect(o: &mut Object, i: usize, what: &str, v: f32, number: Option<f
         (What::Repeat { copies, .. }, "copies") => {
             *copies = (number.unwrap_or(v as f64).max(0.0) as u32).min(MAX_COPIES)
         }
+        (w @ (What::Net { .. } | What::Corners(_)), _) => crate::shaping::set_warp(w, what, v),
         (What::Pixels(e), _) => {
             if let Some(c) = what.strip_prefix('c').and_then(|c| c.parse::<usize>().ok()) {
                 if let Some(n) = color {
@@ -237,20 +249,26 @@ pub fn color_of(parts: &[Arc<Object>]) -> Option<Rgba> {
 /// A colour that stands for a pattern in a list.
 pub fn sample(t: &Tile) -> Rgba {
     fn first(o: &Object) -> Option<Rgba> {
-        let own = o.looks.last().map(|l| match &l.paint {
-            Paint::Flat(c) => *c,
-            Paint::Ramp(r) => r.color(0.5),
-            Paint::Tile(t) => sample(t),
-        });
+        let own = o.looks.last().map(|l| paint_color(&l.paint));
         own.or(o.children().iter().find_map(|o| first(o)))
     }
     t.parts.iter().find_map(|o| first(o)).unwrap_or([0.0, 0.0, 0.0, 1.0])
+}
+/// One colour that stands for a paint.
+pub fn paint_color(p: &Paint) -> Rgba {
+    match p {
+        Paint::Flat(c) => *c,
+        Paint::Ramp(r) => r.color(0.5),
+        Paint::Tile(t) => sample(t),
+        Paint::Net(n) => n.sample(),
+    }
 }
 /// A pattern for a shape of this size, in the colour that was there.
 pub fn first_pattern(paint: &Paint, size: f64) -> Paint {
     let c = match paint {
         Paint::Flat(c) => *c,
         Paint::Ramp(r) => r.color(0.0),
+        Paint::Net(n) => n.sample(),
         Paint::Tile(_) => return paint.clone(),
     };
     let size = if size.is_finite() && size > 0.0 { size } else { 100.0 };
@@ -437,6 +455,10 @@ impl App {
                         100.0,
                         0,
                     ));
+                }
+                w @ (What::Net { .. } | What::Corners(_)) => {
+                    let group = matches!(o.kind, Kind::Group(_)) && o.combine.is_none();
+                    crate::shaping::warp_params(w, group, &id, v);
                 }
                 What::Pixels(e) => {
                     for (k, s) in e.kind.params().iter().enumerate() {
@@ -1527,7 +1549,7 @@ mod tests {
         }
         add_effect(&mut o, 0.0);
         let n = o.effects.len();
-        assert_eq!(n, 8 + EffectKind::STYLES.len() + EffectKind::FILTERS.len());
+        assert_eq!(n, 10 + EffectKind::STYLES.len() + EffectKind::FILTERS.len());
         o.looks.push(Look::fill(Paint::Flat([0.0, 0.0, 0.0, 1.0])));
         assert!(o.is_sound());
         assert_eq!(
@@ -1552,7 +1574,7 @@ mod tests {
         assert_eq!(o.effects.len(), n);
         // A picture and a group can have less.
         let g = Object::new(Kind::Group(Vec::new()));
-        assert_eq!(offered(&g).len(), n - 7);
+        assert_eq!(offered(&g).len(), n - 4);
 
         let mut q = Pen::default();
         set_pen(&mut q, "tip-end", 1.0);

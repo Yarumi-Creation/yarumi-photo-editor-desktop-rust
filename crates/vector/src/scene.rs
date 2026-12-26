@@ -62,6 +62,8 @@ enum Ink {
     Ramp(yarumi_document::art::Ramp, Mat3),
     /// One copy of a pattern, the way from pixels to its pixels, how far each row is moved, and samples per side.
     Tile(Arc<Raster>, Mat3, i32, i32),
+    /// A gradient net drawn already.
+    Net(Arc<crate::net::Sheet>),
 }
 #[derive(Clone)]
 struct Lines {
@@ -110,7 +112,14 @@ fn scale_of(m: &Mat3) -> f64 {
     (a[0] * a[4] - a[1] * a[3]).abs().sqrt()
 }
 
-fn part(o: &Object, l: &Look, p: &BezPath, m: &Mat3, tile: &dyn Fn(&Pattern, &Mat3) -> Option<Ink>) -> Option<Part> {
+fn part(
+    o: &Object,
+    l: &Look,
+    p: &BezPath,
+    m: &Mat3,
+    tile: &dyn Fn(&Pattern, &Mat3) -> Option<Ink>,
+    clip: Rect,
+) -> Option<Part> {
     let closed = p.elements().iter().any(|e| matches!(e, kurbo::PathEl::ClosePath));
     let mut limit = None;
     let (lines, evenodd) = match &l.place {
@@ -147,6 +156,7 @@ fn part(o: &Object, l: &Look, p: &BezPath, m: &Mat3, tile: &dyn Fn(&Pattern, &Ma
             None => Ink::Flat(r.stops.last()?.color),
         },
         Paint::Tile(t) => tile(t, m)?,
+        Paint::Net(n) => Ink::Net(Arc::new(crate::net::draw(n, m, lines.area.intersect(&clip))?)),
     };
     Some(Part {
         lines,
@@ -255,10 +265,10 @@ impl Maker<'_> {
                 };
                 crate::ink::filled(l, p, pen, width)
                     .iter()
-                    .filter_map(|(p, l)| part(o, l, p, m, &tile))
+                    .filter_map(|(p, l)| part(o, l, p, m, &tile, self.clip))
                     .collect()
             }
-            _ => part(o, l, p, m, &tile).into_iter().collect(),
+            _ => part(o, l, p, m, &tile, self.clip).into_iter().collect(),
         }
     }
     /// Draw a finished node and run the filters over all of it.
@@ -308,16 +318,17 @@ impl Maker<'_> {
         let none = Rect::new(0, 0, 0, 0);
         let mut area = none;
         let body = match &o.kind {
-            Kind::Group(c) if o.combine.is_none() => {
+            Kind::Group(_) if o.combine.is_none() => {
+                let c = crate::make::held(o);
                 let before = match old.map(|n| &n.body) {
                     Some(Body::Group(v)) => &v[..],
                     _ => &[],
                 };
                 let v: Vec<_> = match &geometry::copies(o)[..] {
-                    [one] if *one == kurbo::Affine::IDENTITY => self.list(c, &m, before, solid),
+                    [one] if *one == kurbo::Affine::IDENTITY => self.list(&c, &m, before, solid),
                     many => many
                         .iter()
-                        .flat_map(|k| self.list(c, &m.then_after(&mat(&k.as_coeffs())), &[], solid))
+                        .flat_map(|k| self.list(&c, &m.then_after(&mat(&k.as_coeffs())), &[], solid))
                         .collect(),
                 };
                 area = v.iter().fold(none, |a, n| a.union(&n.area));
@@ -736,6 +747,7 @@ fn paint(n: &Node, out: &mut [Rgba], opacity: f32, x0: i32, y0: i32, pen: &mut S
                                 let q = back.apply((x0 + x as i32) as f64 + 0.5, (y0 + y as i32) as f64 + 0.5);
                                 r.eval(q.0, q.1)
                             }
+                            Ink::Net(n) => n.at(x0 + x as i32, y0 + y as i32),
                             Ink::Tile(r, back, shift, n) => tiled(r, *shift, *n, back, x0 + x as i32, y0 + y as i32),
                         };
                         let a = a * s[3] * p.opacity * opacity;

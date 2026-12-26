@@ -27,6 +27,13 @@ cosmic-text = "0.19.0"
 kurbo = "0.13.2"
 # The version Slint uses, so it is built once.
 resvg = "0.49.0"
+# Vector PDF files: written with krilla, read with hayro. Neither brings fonts along; those of the system are used.
+krilla = { version = "0.8.2", default-features = false, features = ["raster-images"] }
+krilla-svg = { version = "0.8.1", default-features = false }
+# The version krilla-svg takes its drawings from.
+usvg-pdf = { package = "usvg", version = "0.47.0" }
+hayro-svg = { version = "0.10.0", default-features = false, features = ["embed-cmaps"] }
+ttf-parser = "0.25.1"
 # The parsers resvg itself uses.
 flate2 = "1.1"
 simplecss = "0.2.2"

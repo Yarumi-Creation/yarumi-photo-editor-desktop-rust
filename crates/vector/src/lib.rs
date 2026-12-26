@@ -3,6 +3,7 @@
 
 pub mod align;
 pub mod autotrace;
+pub mod chart;
 pub mod combine;
 pub mod comic;
 pub mod geometry;
@@ -10,6 +11,8 @@ pub mod ink;
 pub use kurbo;
 pub mod kit;
 pub mod live;
+pub mod make;
+pub mod net;
 pub mod nodes;
 pub mod pathfinder;
 pub mod scene;

@@ -32,6 +32,8 @@ pub struct State {
     pub loose: bool,
     pub regions: Option<crate::nodes::Regions>,
     pub looks: crate::looks::State,
+    /// Chosen points of a colour mesh.
+    pub knots: Vec<usize>,
 }
 
 /// A drawing that can be worked on.
@@ -312,12 +314,13 @@ const SIDES: [(&str, Side); 3] = [
     ("Inside", Side::Inside),
     ("Outside", Side::Outside),
 ];
-const PAINTS: [&str; 5] = [
+const PAINTS: [&str; 6] = [
     "One colour",
     "Linear gradient",
     "Radial gradient",
     "Conic gradient",
     "Pattern",
+    "Gradient mesh",
 ];
 
 fn choose<T: PartialEq + Copy>(id: &str, label: &str, list: &[(&str, T)], now: T) -> Param {
@@ -370,6 +373,7 @@ impl App {
             d.nodes.retain(|n| ids.contains(&n.0));
             let same = std::mem::replace(&mut d.objects, ids) == d.objects;
             if !same {
+                self.files.objects.knots.clear();
                 self.letters.range = None;
             }
         }
@@ -700,6 +704,9 @@ impl App {
         let Some(b) = self.board_here() else { return };
         let Some(id) = self.pick_object(at, false) else { return };
         let Some(o) = b.art.get(id) else { return };
+        if o.children().is_empty() && o.make.is_some() {
+            return self.say("Change the table in the Object panel; Ungroup turns the chart into shapes");
+        }
         // A plain object may still be dragged with the second click.
         if matches!(o.kind, Kind::Group(_) | Kind::Text(_)) {
             self.tool.drag = Drag::None;
@@ -950,6 +957,7 @@ impl App {
                     id: o.id as i32,
                     name: name_of(o).into(),
                     kind: match &o.kind {
+                        Kind::Group(c) if c.is_empty() => "shape",
                         Kind::Group(_) => "group",
                         Kind::Text(_) => "text",
                         Kind::Picture(_) => "picture",
@@ -958,6 +966,7 @@ impl App {
                     }
                     .into(),
                     info: match &o.kind {
+                        Kind::Group(_) if o.make.is_some() => "made".into(),
                         Kind::Group(c) => format!("{}", c.len()),
                         _ if o.clip.is_some() => "clipped".into(),
                         _ if o.mask.is_some() => "masked".into(),
@@ -1077,6 +1086,9 @@ impl App {
         if self.tool.id == "artboard" {
             return self.sheet_params();
         }
+        if self.tool.id == "guide" {
+            return ("Drawing guides".into(), self.guide_params());
+        }
         let Some(b) = self.board_here() else {
             return (
                 "Object".into(),
@@ -1131,6 +1143,7 @@ impl App {
             )));
         }
         if ids.len() == 1 {
+            self.make_params(o, &mut v);
             self.figure_params(o, &mut v);
         }
         v.push(p::percent("opacity", "Opacity", o.opacity));
@@ -1258,6 +1271,11 @@ impl App {
                 v.push(p::button(&id("turn-round"), "Turn the gradient round"));
                 v.push(p::percent(&id("alpha"), "Strength", l.opacity));
             }
+            Paint::Net(n) => {
+                v.push(p::choice(&id("paint"), "Paint", PAINTS, 5));
+                self.mesh_params(i, n, v);
+                v.push(p::percent(&id("alpha"), "Strength", l.opacity));
+            }
             Paint::Tile(_) => {}
         }
         if let Paint::Tile(t) = &l.paint {
@@ -1305,6 +1323,9 @@ impl App {
         if self.tool.id == "artboard" {
             return self.sheet_param(id, v, text);
         }
+        if self.tool.id == "guide" {
+            return self.guide_param(id, v, done);
+        }
         if id == "align-to" {
             self.tool.opts.insert(id.into(), v);
             return;
@@ -1327,6 +1348,17 @@ impl App {
             .then(|| p::from_hex(text))
             .flatten()
             .map(|c| self.to_doc(c));
+        if id == "net-tool" {
+            return self.set_tool("net");
+        }
+        if let Some(what) = id.strip_prefix("m-") {
+            return self.make_param(what, v, text, color, done);
+        }
+        if let Some((i, what)) = id.strip_prefix('k').and_then(|s| s.split_once(":n-"))
+            && let Ok(i) = i.parse::<usize>()
+        {
+            return self.mesh_param(i, what, v, color, done);
+        }
         if self.icon_param(id, v) {
             return;
         }
@@ -1443,6 +1475,7 @@ impl App {
             "clear" if self.tool.id == "node" => {
                 self.say("No points are chosen. The Select tool deletes whole objects")
             }
+            "clear" if self.tool.id == "net" => self.net_delete(),
             "clear" => self.vector_command("vec-delete"),
             "deselect" => self.choose_objects(Vec::new()),
             "paste" => self.paste_objects(),
@@ -1882,6 +1915,7 @@ fn set_object(
             "up" if i + 1 < o.looks.len() => o.looks.swap(i, i + 1),
             _ => {
                 if let Some(l) = o.looks.get_mut(i) {
+                    let frame = crate::shaping::paint_frame(l, frame);
                     set_look(l, what, v, text, number, color, frame);
                 }
             }
@@ -1979,6 +2013,7 @@ fn set_look(
                     match paint {
                         Paint::Ramp(r) => *paint = Paint::Flat(r.color(0.0)),
                         Paint::Tile(t) => *paint = Paint::Flat(crate::looks::sample(t)),
+                        Paint::Net(n) => *paint = Paint::Flat(n.sample()),
                         Paint::Flat(_) => {}
                     }
                     return;
@@ -1986,6 +2021,10 @@ fn set_look(
                 4 => {
                     let size = frame.map_or(0.0, |r| r.width().max(r.height()));
                     *paint = crate::looks::first_pattern(paint, size);
+                    return;
+                }
+                5 => {
+                    *paint = crate::shaping::first_net(paint, frame);
                     return;
                 }
                 1 => RampKind::Linear,
@@ -2001,10 +2040,10 @@ fn set_look(
                     },
                 ],
                 Paint::Ramp(r) => r.stops.clone(),
-                Paint::Tile(t) => vec![
+                Paint::Tile(_) | Paint::Net(_) => vec![
                     Stop {
                         at: 0.0,
-                        color: crate::looks::sample(t),
+                        color: crate::looks::paint_color(paint),
                     },
                     Stop {
                         at: 1.0,

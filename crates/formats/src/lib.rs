@@ -4,6 +4,7 @@ pub mod color;
 pub mod exif_info;
 pub mod motion;
 pub mod pages;
+pub mod vector_pdf;
 
 use color::{ColorError, Converter, Named, Rendering};
 use image::codecs::{bmp, gif, hdr, ico, jpeg, openexr, png, pnm, qoi, tga, tiff, webp};
@@ -153,6 +154,12 @@ pub fn dimensions(path: &Path) -> Option<(u32, u32)> {
         .ok()?
         .into_dimensions()
         .ok()
+}
+
+/// The same for a picture inside another file.
+pub fn picture_size(data: &[u8]) -> Option<(u32, u32)> {
+    let r = ImageReader::new(std::io::Cursor::new(data));
+    r.with_guessed_format().ok()?.into_dimensions().ok()
 }
 
 pub fn load_bytes(data: &[u8]) -> Result<Loaded, FormatError> {

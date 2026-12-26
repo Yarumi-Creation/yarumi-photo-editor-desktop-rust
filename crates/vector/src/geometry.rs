@@ -1,5 +1,6 @@
 //! Outlines of drawing objects, their boxes, and finding objects by position.
 
+use crate::make::held;
 use crate::{Outlined, TextSpec, text};
 use kurbo::{Affine, BezPath, ParamCurveNearest, PathEl, Point, Rect, Shape as _};
 use std::sync::Arc;
@@ -356,11 +357,13 @@ pub(crate) fn dashes(p: &Pen, width: f64) -> Vec<f64> {
 /// The transforms under which an object that is a plain group is drawn.
 pub fn copies(o: &Object) -> Vec<Affine> {
     let mut v = vec![Affine::IDENTITY];
-    let Kind::Group(c) = &o.kind else { return v };
-    if o.combine.is_some() || !crate::live::changes(o) {
+    if !matches!(o.kind, Kind::Group(_)) {
         return v;
     }
-    let all = c
+    if o.combine.is_some() || !crate::live::changes(o) || crate::make::bends(o) {
+        return v;
+    }
+    let all = held(o)
         .iter()
         .filter_map(|c| bounds(c, Affine::IDENTITY))
         .reduce(|a, b| a.union(b));
@@ -393,10 +396,13 @@ pub fn bounds(o: &Object, m: Affine) -> Option<Rect> {
     let m = m * affine(&o.xform);
     let join = |a: Option<Rect>, b: Rect| Some(a.map_or(b, |a| a.union(b)));
     match &o.kind {
-        Kind::Group(c) if o.combine.is_none() => copies(o)
-            .iter()
-            .flat_map(|k| c.iter().filter_map(move |c| bounds(c, m * *k)))
-            .fold(None, join),
+        Kind::Group(_) if o.combine.is_none() => {
+            let c = held(o);
+            copies(o)
+                .iter()
+                .flat_map(|k| c.iter().filter_map(move |c| bounds(c, m * *k)))
+                .fold(None, join)
+        }
         Kind::Text(_) if area_of(o).is_some() && !crate::live::changes(o) => Some(m.transform_rect_bbox(area_of(o)?)),
         _ => {
             let p = path(o)?;
@@ -456,6 +462,9 @@ fn resize(o: &mut Object, sx: f64, sy: f64) -> bool {
     let even = (sx - sy).abs() < 1e-9 * sx.max(sy);
     match &mut o.kind {
         Kind::Group(c) => {
+            if o.make.as_mut().is_some_and(|m| !crate::make::resize(m, sx, sy)) {
+                return false;
+            }
             let k = Affine::scale_non_uniform(sx, sy);
             c.iter_mut().for_each(|c| transform(Arc::make_mut(c), k, false));
         }
@@ -542,8 +551,15 @@ pub fn depth(o: &Object) -> usize {
 }
 
 /// Take a group apart; what it holds stays where it is and looks as before. Returns the freed objects.
+///
+/// What a group generated goes, but a chart becomes what it shows, as it holds nothing else.
 pub fn ungroup(a: &mut Art, id: ObjectId) -> Option<Vec<ObjectId>> {
-    let g = a.get(id)?.clone();
+    let mut g = a.get(id)?.clone();
+    if matches!(g.make.as_deref(), Some(art::Make::Chart(_))) {
+        let mut o = crate::pathfinder::plain(&g, crate::pathfinder::Depth::Live, 1.0).ok()?;
+        a.number(&mut o);
+        g = Arc::new(o);
+    }
     let Kind::Group(c) = &g.kind else { return None };
     // A group that is seen through as a whole cannot be taken apart without looking different.
     if g.clip.is_some() || g.mask.is_some() || g.blend != yarumi_document::BlendMode::Normal {
@@ -581,9 +597,18 @@ fn touches(o: &Object, at: Point, near: f64) -> bool {
         return false;
     }
     match &o.kind {
-        Kind::Group(c) if o.combine.is_none() => copies(o)
-            .iter()
-            .any(|k| c.iter().any(|c| c.visible && touches(c, k.inverse() * q, near))),
+        Kind::Group(_) if o.combine.is_none() => {
+            let c = held(o);
+            // A chart is taken by its area, as its lines are thin.
+            matches!(o.make.as_deref(), Some(art::Make::Chart(_)))
+                && c.iter()
+                    .filter_map(|c| bounds(c, Affine::IDENTITY))
+                    .reduce(|a, b| a.union(b))
+                    .is_some_and(|r| r.inflate(near, near).contains(q))
+                || copies(o)
+                    .iter()
+                    .any(|k| c.iter().any(|c| c.visible && touches(c, k.inverse() * q, near)))
+        }
         Kind::Picture(p) => (0.0..=p.w).contains(&q.x) && (0.0..=p.h).contains(&q.y),
         // Letters are thin; their box is what one aims at.
         Kind::Text(_) => path(o).is_some_and(|p| !p.is_empty() && p.bounding_box().inflate(near, near).contains(q)),
@@ -624,7 +649,7 @@ fn covers(o: &Object, at: Point) -> bool {
     }
     let q = m.inverse() * at;
     match &o.kind {
-        Kind::Group(c) if o.combine.is_none() => c.iter().any(|c| covers(c, q)),
+        Kind::Group(_) if o.combine.is_none() => held(o).iter().any(|c| covers(c, q)),
         _ => path(o).is_some_and(|p| inside(&p, q, evenodd(o))),
     }
 }
@@ -641,7 +666,8 @@ pub fn hit(a: &Art, at: Point, near: f64) -> Vec<ObjectId> {
             if let Kind::Group(c) = &o.kind
                 && !go(c, m.inverse() * at, near / m.determinant().abs().sqrt(), out)
             {
-                if o.combine.is_some() {
+                // What is generated belongs to the group as a whole.
+                if o.combine.is_some() || crate::make::is_made(o) || crate::live::changes(o) {
                     return true;
                 }
                 // Only locked objects of the group are here.

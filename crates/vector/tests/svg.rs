@@ -428,3 +428,105 @@ fn filters_and_patterns_of_other_programs_are_read() {
     // resvg cuts the blur at the edge of the filter region and stretches a small picture of the pattern.
     assert!(mean < 0.012 && far < 0.002, "{mean} {far}");
 }
+
+/// Warps, blends, charts and gradient meshes: the same here after a round trip, and the same picture elsewhere.
+#[test]
+fn generated_objects_and_meshes_survive() {
+    use yarumi_document::art::*;
+    let fill = |c| Look::fill(Paint::Flat(c));
+    let rect = |w: f64, h: f64, c| {
+        let mut o = Object::new(Kind::Shape(Figure::Rect {
+            w,
+            h,
+            corners: Default::default(),
+        }));
+        o.looks.push(fill(c));
+        o
+    };
+    let red = [0.9, 0.2, 0.1, 1.0];
+    let blue = [0.1, 0.3, 0.9, 1.0];
+    let mut a = Art::default();
+    let mut put = |mut o: Object, name: &str, x: f64, y: f64| {
+        (o.name, o.xform) = (name.into(), [1.0, 0.0, 0.0, 1.0, x, y]);
+        a.add(o, None)
+    };
+    let mut tilted = rect(60.0, 40.0, red);
+    tilted.effects.push(Effect {
+        on: true,
+        what: What::Corners([[0.0, 0.0], [1.0, 0.2], [1.0, 0.8], [0.0, 1.0]]),
+    });
+    put(tilted, "tilted", 10.0, 10.0);
+    let mut warped = rect(60.0, 40.0, blue);
+    warped.effects.push(Effect {
+        on: true,
+        what: What::Net {
+            cells: [1, 1],
+            points: vec![[0.0, 0.0], [1.0, 0.3], [0.1, 1.0], [0.9, 1.2]],
+        },
+    });
+    put(warped, "warped", 90.0, 10.0);
+    let mut last = rect(20.0, 20.0, blue);
+    last.xform[4] = 100.0;
+    let parts = vec![Arc::new(rect(30.0, 30.0, red)), Arc::new(last)];
+    let mut blend = Object::new(Kind::Group(parts));
+    blend.make = Some(Arc::new(Make::Blend { steps: 3, along: false }));
+    put(blend, "blend", 10.0, 80.0);
+    let mut ring = Object::new(Kind::Group(vec![Arc::new(rect(8.0, 8.0, red))]));
+    ring.make = Some(Arc::new(Make::Copies(Copies::Ring {
+        n: 6,
+        r: 20.0,
+        sweep: 360.0,
+        turn: true,
+    })));
+    put(ring, "ring", 190.0, 20.0);
+    // Only its bars: letters are drawn slightly differently by the other renderer.
+    let mut chart = Object::new(Kind::Group(Vec::new()));
+    chart.make = Some(Arc::new(Make::Chart(
+        serde_json::from_value(serde_json::json!({
+            "kind": "Pie", "table": "a\tb\nx\t3\ny\t1\n", "w": 60.0, "h": 60.0, "colors": [red, blue],
+            "ink": [0.0, 0.0, 0.0, 1.0], "size": 8.0, "legend": false, "values": false, "grid": false, "gap": 0.2
+        }))
+        .unwrap(),
+    )));
+    put(chart, "chart", 170.0, 90.0);
+    let json: Art = serde_json::from_str(&serde_json::to_string(&a).unwrap()).unwrap();
+    assert_eq!(a, json);
+
+    let m = yarumi_document::transform::Mat3::IDENTITY;
+    let same = |a: &Art, o: &Options, name: &str| {
+        let (text, notes) = svg::write_art(a, 260, 170, m, o);
+        let back = svg::read(text.as_bytes()).unwrap();
+        let (want, _) = svg::rasterize(text.as_bytes(), None).unwrap();
+        save(name, &want, &show(&back));
+        let mut d = svg::read(text.as_bytes()).unwrap();
+        d.art = a.clone();
+        // What was written against what the objects themselves look like.
+        let (mean, far) = differ(&want, &show(&d));
+        assert!(mean < 0.01 && far < 0.03, "{name}: {mean} {far}");
+        (back, notes)
+    };
+    let (back, _) = same(&a, &Options::default(), "made");
+    assert!(back.notes.is_empty(), "{:?}", back.notes);
+    for o in &a.objects {
+        let n = find(&back.art, &o.name);
+        assert_eq!((&n.make, &n.effects), (&o.make, &o.effects), "{}", o.name);
+    }
+
+    let area = yarumi_vector::kurbo::Rect::new(0.0, 0.0, 120.0, 90.0);
+    let mut net = yarumi_vector::net::over(area, [2, 2], |x, y| [x as f32, y as f32, 0.4, 1.0]);
+    net.knots[4].at = [75.0, 30.0];
+    let mut mesh = rect(120.0, 90.0, red);
+    mesh.looks = vec![Look::fill(Paint::Net(Arc::new(net)))];
+    let mut a = Art::default();
+    mesh.name = "mesh".into();
+    a.add(mesh, None);
+    for (nets, name) in [(None, "mesh-picture"), (Some(24), "mesh-shapes")] {
+        let o = Options {
+            nets,
+            ..Default::default()
+        };
+        let (back, notes) = same(&a, &o, name);
+        assert!(!notes.is_empty(), "{name} says nothing");
+        assert!(back.art.walk().len() > 1 || nets.is_none(), "{name}");
+    }
+}

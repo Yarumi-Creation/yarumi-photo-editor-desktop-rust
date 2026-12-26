@@ -1004,6 +1004,7 @@ impl App {
                     }
                 }
             }
+            "net" => self.net_overlay(b, &at, out, faint),
             "gradient" => {
                 if let Some((_, _, v)) = self.ramp_points(b) {
                     let q: Vec<(Ends, P)> = v.iter().map(|(e, q)| (*e, at(*q))).collect();

@@ -213,9 +213,9 @@ pub fn cells(areas: &[Area]) -> Result<Vec<Cell>, String> {
 /// The area an object covers with its fill, in the coordinates `m` leads to.
 pub fn area(o: &Object, m: Affine) -> Vec<Area> {
     let m = m * geometry::affine(&o.xform);
-    if o.combine.is_none() && !o.children().is_empty() {
-        let c = o.children().iter().filter(|c| c.visible);
-        return c.flat_map(|c| area(c, m)).collect();
+    let c = crate::make::held(o);
+    if o.combine.is_none() && !c.is_empty() {
+        return c.iter().filter(|c| c.visible).flat_map(|c| area(c, m)).collect();
     }
     let p = geometry::path(o).unwrap_or_default();
     if p.elements().is_empty() {

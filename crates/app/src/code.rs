@@ -671,7 +671,7 @@ impl App {
                     move |_| {
                         let mut doc = (*doc).clone();
                         crate::develop::finish(&mut doc, &cache);
-                        Ok(crate::files::svg_text(&doc, 5, false, false, true)?.0)
+                        Ok(crate::files::svg_text(&doc, 5, false, false, true, None)?.0)
                     },
                     move |a, t| a.tidy_dialog(name, t),
                 );

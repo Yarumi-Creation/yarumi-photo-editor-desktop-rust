@@ -893,7 +893,7 @@ fn sheet_file(
     crate::develop::finish(&mut doc, cache);
     let e = |e: FormatError| e.to_string();
     let Some(o) = how else {
-        let (text, notes) = crate::files::svg_text(&doc, 3, true, false, true)?;
+        let (text, notes) = crate::files::svg_text(&doc, 3, true, false, true, None)?;
         return Ok((text.into_bytes(), "svg", notes));
     };
     let ext = o.info().map_err(e)?.ext[0];

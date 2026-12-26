@@ -27,11 +27,7 @@ pub struct Assets {
 
 /// One colour that stands for a paint in a list.
 fn sample(p: &Paint) -> [f32; 3] {
-    let c = match p {
-        Paint::Flat(c) => *c,
-        Paint::Ramp(r) => r.color(0.5),
-        Paint::Tile(t) => crate::looks::sample(t),
-    };
+    let c = crate::looks::paint_color(p);
     [c[0], c[1], c[2]]
 }
 fn find<T>(list: &[T], id: Option<KitId>, of: impl Fn(&T) -> KitId) -> Option<&T> {
@@ -125,6 +121,7 @@ impl App {
                 match &w.paint {
                     Paint::Flat(_) => v.push(p::color("w-color", "Colour", self.doc_to_screen(sample(&w.paint)))),
                     Paint::Ramp(r) => v.push(p::note(&format!("Gradient with {} colours", r.stops.len()))),
+                    Paint::Net(n) => v.push(p::note(&format!("Mesh with {} colours", n.knots.len()))),
                     Paint::Tile(_) => v.push(p::button("w-parts", "Put the pattern on the canvas")),
                 }
                 let n = count(doc, &|o| o.looks.iter().any(|l| l.swatch == Some(w.id)));
@@ -613,6 +610,7 @@ impl App {
                             Paint::Flat(_) => screen(self, sample(&l.paint)),
                             Paint::Ramp(_) => format!("Gradient {}", paints.len() + 1),
                             Paint::Tile(_) => format!("Pattern {}", paints.len() + 1),
+                            Paint::Net(_) => format!("Mesh {}", paints.len() + 1),
                         };
                         paints.push((name, l.paint.clone()));
                     }

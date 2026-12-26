@@ -62,6 +62,9 @@ pub enum Opened {
 
 const OK: Rendering = Rendering::RelativeColorimetric;
 
+/// Files that open as vector drawings. EPS is only named to say why it cannot be opened.
+const DRAWINGS: [&str; 5] = ["svg", "svgz", "pdf", "ai", "eps"];
+
 fn ext(p: &Path) -> String {
     p.extension().unwrap_or_default().to_string_lossy().to_lowercase()
 }
@@ -93,6 +96,16 @@ pub fn read(path: &Path, photo: bool, cache: &develop::Cache, space: yarumi_deve
                 name: stem(path),
                 project: false,
                 notes: d.notes.iter().map(|n| n.to_string()).collect(),
+            })
+        }
+        "pdf" | "ai" | "eps" => {
+            let data = std::fs::read(path).map_err(|e| fail(e.to_string()))?;
+            let (doc, notes) = crate::print::open(data, &stem(path)).map_err(fail)?;
+            Ok(Opened::Doc {
+                doc,
+                name: stem(path),
+                project: false,
+                notes,
             })
         }
         _ if photo || yarumi_develop::is_raw(path) => {
@@ -352,7 +365,8 @@ impl App {
     pub fn open(&mut self, photo: bool) {
         let pics = picture_extensions();
         let mut all: Vec<&str> = pics.iter().map(String::as_str).collect();
-        all.extend([EXTENSION, "svg", "svgz"]);
+        all.push(EXTENSION);
+        all.extend(DRAWINGS);
         self.pick_files(
             "Open",
             &[
@@ -420,7 +434,7 @@ impl App {
         }
         self.settings.remember(&path);
         self.settings.save(&self.folders);
-        let vector = ["svg", "svgz"].contains(&ext(&path).as_str());
+        let vector = DRAWINGS.contains(&ext(&path).as_str());
         let (place, tool) = match (photo, vector) {
             (true, _) => ("develop", "hand"),
             (_, true) => ("vector", "arrow"),
@@ -694,7 +708,7 @@ impl App {
     fn place(&mut self) {
         let pics = picture_extensions();
         let mut all: Vec<&str> = pics.iter().map(String::as_str).collect();
-        all.extend(["svg", "svgz"]);
+        all.extend(DRAWINGS);
         self.pick_files("Place as layer", &[("Pictures", &all)], true, |a, files| {
             let Some((to, canvas)) = a.d().map(|d| (d.doc().color.clone(), d.doc().canvas())) else {
                 return;
@@ -712,7 +726,7 @@ impl App {
                             }
                             Opened::Photo(doc) => doc,
                         };
-                        let vector = ["svg", "svgz"].contains(&ext(&f).as_str());
+                        let vector = DRAWINGS.contains(&ext(&f).as_str());
                         if vector {
                             let c = Converter::new(&doc.color, &to, OK).map_err(|e| e.to_string())?;
                             let shift = (
@@ -724,7 +738,7 @@ impl App {
                                 if let LayerKind::Derived { source, .. } = &mut l.kind {
                                     yarumi_vector::recolor(source, |v| c.color(v));
                                 }
-                                l.offset = shift;
+                                l.offset = (l.offset.0 + shift.0, l.offset.1 + shift.1);
                                 v.push(l);
                             }
                             continue;
@@ -880,6 +894,10 @@ impl App {
             p::choice("pixels", "Layers of pixels", ["Embed as pictures", "Leave out"], 0),
             p::choice("letters", "Text", ["Keep as text", "Convert to outlines"], 0),
             p::tip(
+                p::choice("nets", "Gradient meshes", ["As pictures", "As many flat shapes"], 0),
+                "SVG has no gradient meshes, so other programs see one or the other",
+            ),
+            p::tip(
                 p::toggle("editable", "Keep shapes and text editable here", true),
                 "Adds the numbers of stars, corners and text to the file; other programs ignore them",
             ),
@@ -890,6 +908,7 @@ impl App {
         ];
         let d = Dialog::new("Export as SVG", "Export…", v, move |a, v| {
             let (pixels, outlines, editable) = (v.index("pixels") == 0, v.index("letters") == 1, v.on("editable"));
+            let nets = (v.index("nets") == 1).then_some(yarumi_vector::pathfinder::NET_STEPS);
             let (digits, doc, cache) = (v.num("digits") as usize, doc.clone(), a.dev.cache.clone());
             a.pick_target("Export as SVG", &format!("{name}.svg"), "svg", move |a, f| {
                 let to = f.clone();
@@ -898,7 +917,7 @@ impl App {
                     move |_| {
                         let mut doc = (*doc).clone();
                         let mut notes = develop::finish(&mut doc, &cache);
-                        let (text, left) = svg_text(&doc, digits, editable, outlines, pixels)?;
+                        let (text, left) = svg_text(&doc, digits, editable, outlines, pixels, nets)?;
                         notes.extend(left);
                         yarumi_formats::write_file(&f, text.as_bytes(), true).map_err(|e| e.to_string())?;
                         Ok(notes)
@@ -1389,6 +1408,7 @@ pub fn svg_text(
     editable: bool,
     outlines: bool,
     pixels: bool,
+    nets: Option<usize>,
 ) -> Result<(String, Vec<String>), String> {
     let c = Converter::new(&doc.color, &ColorSpace::Srgb, OK).map_err(|e| e.to_string())?;
     fn recolor(l: &mut Arc<Layer>, c: &Converter) {
@@ -1442,6 +1462,7 @@ pub fn svg_text(
             editable,
             outlines,
             pixels: if pixels { Some(&picture) } else { None },
+            nets,
             ..Default::default()
         },
     ))
@@ -1465,6 +1486,11 @@ fn recent_thumb(f: &Path) -> Option<(u32, u32, Vec<u8>)> {
                     .0,
                 ColorSpace::Srgb,
             ),
+            "pdf" | "ai" => {
+                let p = yarumi_formats::vector_pdf::Pages::open(std::fs::read(f).ok()?).ok()?;
+                let r = yarumi_vector::svg::rasterize(p.svg(0).0.as_bytes(), Some(320)).ok()?.0;
+                (r, ColorSpace::Srgb)
+            }
             _ if yarumi_develop::is_raw(f) => (yarumi_develop::photo::embedded_preview(f)?, ColorSpace::Srgb),
             _ => {
                 let l = yarumi_formats::load(f).ok()?;

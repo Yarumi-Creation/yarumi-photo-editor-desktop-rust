@@ -56,6 +56,12 @@ Nobody has used the program for daily work yet.
 | Vector Studio: attributes below the source, formatting, going to elements; copying as SVG, path data, CSS, Base64, React and Slint | test or code, not tried in the window |
 | Vector Studio: icon templates, guides, small sizes, whole pixels, sharp zooming, exporting an artboard in several formats | test, window |
 | Vector Studio: exporting single objects, own export presets, exporting again after saving, ICO and SVGZ | test or code, not tried in the window |
+| Vector Studio: warp and perspective handles, gradient mesh (points, colours, new lines), blends, repeats in rows, rings and mirrored, isometric planes, perspective grid | test, window |
+| Vector Studio: charts from typed and CSV tables, saving and opening them | test, window; all ten kinds looked at as pictures, bars in the window |
+| Vector Studio: repeating along a line, mesh handles, meshes as flat shapes in SVG, lines following the grids, tables from JSON | test or code, not tried in the window |
+| PDF out: shapes, text with its font, marks, check before printing | test, window; read back by this program only, **no print shop and no other reader was tried** |
+| PDF in: one file of another program and its own | test, window |
+| PDF: artboards with bleed as pages, several pages in, Illustrator files | pages by test; **no real Illustrator file was tried** |
 | SVG in, with a list of what was left out or changed; SVG out | test (pictures compared with resvg, written and read again), window |
 | Colour, histogram, navigator, info, channels, colour samples, guides, grid, rulers, soft proof | window or code |
 | Export with sizes, profiles, presets and warnings | test, window |
@@ -78,8 +84,9 @@ Nobody has used the program for daily work yet.
 - Animations have no sound. Lettering in bubbles runs horizontally only.
 - The monitor's profile is not read from the system; choose it in Settings → Colour. HDR screens show normal range.
 - Developing, filters and merging use the processor only.
-- Vector Studio is still growing. Missing so far: warps, gradient meshes, charts and PDF. Drawings are computed by the processor and kept as pixels until they change.
-- No PSD, HEIF, AVIF or JPEG XL; PDF is written for comics only; see [FORMAT_SUPPORT.md](docs/FORMAT_SUPPORT.md).
+- Vector Studio is still growing. Drawings are computed by the processor and kept as pixels until they change.
+- PDF has RGB colours only: no CMYK, spot colours, overprint or PDF/X. Text of opened PDF files comes as shapes. No EPS.
+- No PSD, HEIF, AVIF or JPEG XL; see [FORMAT_SUPPORT.md](docs/FORMAT_SUPPORT.md).
 - No lens profiles; corrections are by hand.
 - Selecting a subject, removing a background, denoising or enlarging with AI needs a model you add. None is included.
 - Documents are RGB; CMYK only as a soft proof.

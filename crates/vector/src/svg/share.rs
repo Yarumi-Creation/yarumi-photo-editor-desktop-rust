@@ -193,6 +193,10 @@ fn outlines(a: &Art, ids: &[ObjectId]) -> Result<(Outlines, Vec<String>), String
                     notes.push("Gradients became one colour".into());
                     r.color(0.5)
                 }
+                Paint::Net(n) => {
+                    notes.push("Gradients became one colour".into());
+                    n.sample()
+                }
                 Paint::Tile(_) => {
                     notes.push("Left out: patterns".into());
                     continue;

@@ -376,7 +376,7 @@ fn make(
         let mut d = cutout.clone();
         notes.extend(crate::develop::finish(&mut d, cache));
         let small = o.format == "SVG, small";
-        let (mut t, more) = crate::files::svg_text(&d, 3, !small, false, true)?;
+        let (mut t, more) = crate::files::svg_text(&d, 3, !small, false, true, None)?;
         notes.extend(more);
         if small {
             t = tidy::tidy(&t, &tidy::Settings::default())?.text;

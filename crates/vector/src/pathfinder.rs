@@ -5,7 +5,7 @@ use crate::geometry::{affine, around, contours, evenodd, path, placed, stroke};
 use kurbo::{Affine, BezPath, Shape as _};
 use std::sync::Arc;
 use yarumi_document::art::{
-    Art, Combine, Contour, Figure, Kind, Look, Object, ObjectId, Paint, Pen, Place, Side, Tile,
+    Art, Combine, Contour, Figure, Kind, Look, Net, Object, ObjectId, Paint, Pen, Place, Side, Tile,
 };
 
 /// An object, what it covers in the drawing, and the shape whose colours stand for it.
@@ -234,6 +234,26 @@ pub enum Depth {
 }
 const MOST_TILES: usize = 4000;
 
+/// Shapes across each cell of a gradient net that is expanded.
+pub const NET_STEPS: usize = 12;
+
+/// A gradient net as flat shapes cut by the outline it fills.
+pub(crate) fn netted(n: &Net, q: &BezPath, look: &Look, steps: usize) -> Object {
+    // As many as a program still opens.
+    let most = (20_000.0f64 / (n.cells[0] * n.cells[1]) as f64).sqrt().max(1.0) as usize;
+    cut_by(crate::net::shapes(n, steps.min(most)), q, look)
+}
+fn cut_by(parts: Vec<Arc<Object>>, q: &BezPath, look: &Look) -> Object {
+    let mut g = Object::new(Kind::Group(parts));
+    let mut c = Object::new(Kind::Shape(Figure::Path(contours(q))));
+    c.looks.push(Look {
+        place: look.place.clone(),
+        ..Look::fill(Paint::Flat([0.0, 0.0, 0.0, 1.0]))
+    });
+    (g.clip, g.opacity) = (Some(Arc::new(c)), look.opacity);
+    g
+}
+
 /// A pattern as objects cut by the outline it fills.
 fn laid_out(t: &Tile, q: &BezPath, look: &Look) -> Result<Object, String> {
     let (m, [w, h]) = (affine(&t.xform), t.step());
@@ -271,14 +291,7 @@ fn laid_out(t: &Tile, q: &BezPath, look: &Look) -> Result<Object, String> {
             }
         }
     }
-    let mut g = Object::new(Kind::Group(parts));
-    let mut c = Object::new(Kind::Shape(Figure::Path(contours(q))));
-    c.looks.push(Look {
-        place: look.place.clone(),
-        ..Look::fill(Paint::Flat([0.0, 0.0, 0.0, 1.0]))
-    });
-    (g.clip, g.opacity) = (Some(Arc::new(c)), look.opacity);
-    Ok(g)
+    Ok(cut_by(parts, q, look))
 }
 
 /// An object without what is live, as far as `depth` says. Effects that need pixels stay. `scale` is that of the
@@ -287,9 +300,9 @@ pub fn plain(o: &Object, depth: Depth, scale: f64) -> Result<Object, String> {
     let scale = scale * affine(&o.xform).determinant().abs().sqrt();
     let mut new = o.clone();
     new.effects.retain(|e| e.on && !crate::live::is_outline(&e.what));
-    if let Kind::Group(c) = &o.kind
-        && o.combine.is_none()
-    {
+    new.make = None;
+    if matches!(o.kind, Kind::Group(_)) && o.combine.is_none() {
+        let c = crate::make::held(o);
         let c = c.iter().map(|c| plain(c, depth, scale).map(Arc::new));
         let c = c.collect::<Result<Vec<_>, _>>()?;
         let many = crate::geometry::copies(o);
@@ -309,7 +322,7 @@ pub fn plain(o: &Object, depth: Depth, scale: f64) -> Result<Object, String> {
     if matches!(o.kind, Kind::Picture(_)) {
         return Ok(new);
     }
-    let tiled = |l: &Look| depth == Depth::All && matches!(l.paint, Paint::Tile(_));
+    let tiled = |l: &Look| depth == Depth::All && matches!(l.paint, Paint::Tile(_) | Paint::Net(_));
     let solid = |l: &Look| {
         l.on && (tiled(l)
             || l.pen()
@@ -331,6 +344,10 @@ pub fn plain(o: &Object, depth: Depth, scale: f64) -> Result<Object, String> {
             if let (Paint::Tile(t), true) = (&l.paint, tiled(&l)) {
                 v.push(laid_out(t, p, &l)?);
                 return Ok::<_, String>(());
+            }
+            if let (Paint::Net(n), true) = (&l.paint, tiled(&l)) {
+                v.push(netted(n, p, &l, NET_STEPS));
+                return Ok(());
             }
             let mut one = Object::new(shape(p));
             one.looks = vec![l];

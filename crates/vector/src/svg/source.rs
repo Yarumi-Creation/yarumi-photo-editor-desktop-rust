@@ -244,6 +244,7 @@ impl<'a> Join<'a> {
         // source counts as a whole.
         let faithful = discriminant(&was.kind) == discriminant(&orig.kind)
             && orig.combine.is_none()
+            && orig.make.is_none()
             && (was.effects.len() == orig.effects.len())
             && was.looks.len() == orig.looks.iter().filter(|l| l.on).count()
             && was.children().len() == orig.children().len()

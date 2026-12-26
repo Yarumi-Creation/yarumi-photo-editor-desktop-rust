@@ -5,6 +5,8 @@ use crate::geometry::{contours, contours_path};
 use crate::nodes::{segment, segments};
 use kurbo::{Affine, BezPath, CubicBez, ParamCurve, ParamCurveArclen, ParamCurveDeriv, PathEl, Point, Shape, Vec2};
 use yarumi_document::art::{Combine, Contour, Object, Pen, What};
+use yarumi_document::mesh::Mesh;
+use yarumi_document::transform::Mat3;
 
 /// Repeatable chance from -1 to 1.
 pub fn chance(seed: u32, i: usize) -> f64 {
@@ -21,12 +23,15 @@ pub fn through(p: &BezPath, f: &dyn Fn(Point) -> Point, tolerance: f64) -> BezPa
         let at = |t: f64| f(c.eval(t));
         let (a, b) = (at(0.0), at(1.0));
         let mid = [0.25, 0.5, 0.75].map(at);
-        if line
-            && mid
-                .iter()
-                .zip([0.25, 0.5, 0.75])
-                .all(|(m, t)| (*m - a.lerp(b, t)).hypot() < most * 0.1)
-        {
+        // How fast it is gone along does not matter for a straight line, only that no point turns back.
+        let way = b - a;
+        let far = way.hypot().max(1e-12);
+        let straight = |m: &Point| {
+            let d = *m - a;
+            // A line that ends where it began went round something.
+            far > most && d.cross(way).abs() / far < most * 0.1 && (0.0..=far).contains(&(d.dot(way) / far))
+        };
+        if line && mid.iter().all(straight) {
             return out.line_to(b);
         }
         let new = CubicBez::new(a, a + (at(H) - a) / (3.0 * H), b - (b - at(1.0 - H)) / (3.0 * H), b);
@@ -221,6 +226,65 @@ pub fn copies(w: &What, r: kurbo::Rect) -> Vec<Affine> {
     v
 }
 
+/// The function an effect moves every point with, for a drawing with the box `r`. Nothing for the others.
+pub fn bender(w: &What, r: kurbo::Rect) -> Option<Box<dyn Fn(Point) -> Point + Send + Sync>> {
+    let size = r.width().hypot(r.height());
+    let (rw, rh) = (r.width().max(size * 1e-9), r.height().max(size * 1e-9));
+    let from = move |q: Point| [(q.x - r.x0) / rw, (q.y - r.y0) / rh];
+    let to = move |s: [f64; 2]| Point::new(r.x0 + s[0] * rw, r.y0 + s[1] * rh);
+    Some(match w {
+        What::Twist { angle } => {
+            let (c, far, angle) = (r.center(), size / 2.0, angle.to_radians());
+            Box::new(move |q| {
+                let d = q - c;
+                let k = (1.0 - (d.hypot() / far).min(1.0)).powi(2) * angle;
+                c + Vec2::new(d.x * k.cos() - d.y * k.sin(), d.x * k.sin() + d.y * k.cos())
+            })
+        }
+        What::Wave { size: high, length } => {
+            let (k, high) = (std::f64::consts::TAU / length.abs().max(size * 2e-4), *high);
+            Box::new(move |q| Point::new(q.x, q.y + high * ((q.x - r.x0) * k).sin()))
+        }
+        What::Bulge { by } => {
+            let (c, by) = (r.center(), *by);
+            let half = Vec2::new(r.width() / 2.0, r.height() / 2.0);
+            Box::new(move |q| {
+                let d = q - c;
+                // By how far it is on the way to the sides, so that these stay in place.
+                let k = |v: f64, h: f64| if h > 0.0 { 1.0 - (v / h).powi(2).min(1.0) } else { 1.0 };
+                Point::new(
+                    c.x + d.x * (1.0 + by * k(d.y, half.y)),
+                    c.y + d.y * (1.0 + by * k(d.x, half.x)),
+                )
+            })
+        }
+        What::Net { cells, points } => {
+            let net = Mesh {
+                area: yarumi_document::Rect::new(0, 0, 1, 1),
+                cells: (cells[0] as usize, cells[1] as usize),
+                points: points.clone(),
+            };
+            let n = [cells[0] as f64, cells[1] as f64];
+            Box::new(move |q| {
+                let s = from(q);
+                to(net.at((s[0] * n[0]).clamp(0.0, n[0]), (s[1] * n[1]).clamp(0.0, n[1])))
+            })
+        }
+        What::Corners(q) => {
+            let m = Mat3::from_quads(
+                [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)],
+                q.map(|p| (p[0], p[1])),
+            )?;
+            Box::new(move |q| {
+                let s = from(q);
+                let (x, y) = m.apply(s[0], s[1]);
+                to([x, y])
+            })
+        }
+        _ => return None,
+    })
+}
+
 fn applied(p: &BezPath, w: &What, evenodd: bool) -> BezPath {
     let r = p.bounding_box();
     let size = r.width().hypot(r.height());
@@ -280,32 +344,8 @@ fn applied(p: &BezPath, w: &What, evenodd: bool) -> BezPath {
             let v: Vec<Point> = v.iter().enumerate().map(|(i, (q, n))| *q + *n * side(i)).collect();
             strung(&v, c.closed, *smooth)
         }),
-        What::Twist { angle } => {
-            let (c, far) = (r.center(), size / 2.0);
-            let f = |q: Point| {
-                let d = q - c;
-                let k = (1.0 - (d.hypot() / far).min(1.0)).powi(2) * angle.to_radians();
-                c + Vec2::new(d.x * k.cos() - d.y * k.sin(), d.x * k.sin() + d.y * k.cos())
-            };
-            through(p, &f, fine)
-        }
-        What::Wave { size, length } => {
-            let k = std::f64::consts::TAU / length.abs().max(fine);
-            through(p, &|q| Point::new(q.x, q.y + size * ((q.x - r.x0) * k).sin()), fine)
-        }
-        What::Bulge { by } => {
-            let c = r.center();
-            let half = Vec2::new(r.width() / 2.0, r.height() / 2.0);
-            let f = |q: Point| {
-                let d = q - c;
-                // By how far it is on the way to the sides, so that these stay in place.
-                let k = |v: f64, h: f64| if h > 0.0 { 1.0 - (v / h).powi(2).min(1.0) } else { 1.0 };
-                Point::new(
-                    c.x + d.x * (1.0 + by * k(d.y, half.y)),
-                    c.y + d.y * (1.0 + by * k(d.x, half.x)),
-                )
-            };
-            through(p, &f, fine)
+        What::Twist { .. } | What::Wave { .. } | What::Bulge { .. } | What::Net { .. } | What::Corners(_) => {
+            bender(w, r).map_or_else(|| p.clone(), |f| through(p, &*f, fine))
         }
         What::Repeat { .. } => {
             let mut all = BezPath::new();

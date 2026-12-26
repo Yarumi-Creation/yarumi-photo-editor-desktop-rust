@@ -445,10 +445,8 @@ fn flat(o: &Object, m: Affine, opacity: f32, out: &mut Vec<Flat>) {
         return;
     }
     let (m, opacity) = (m * affine(&o.xform), opacity * o.opacity);
-    if let Kind::Group(c) = &o.kind
-        && o.combine.is_none()
-    {
-        return c.iter().for_each(|c| flat(c, m, opacity, out));
+    if matches!(o.kind, Kind::Group(_)) && o.combine.is_none() {
+        return crate::make::held(o).iter().for_each(|c| flat(c, m, opacity, out));
     }
     let p = path(o).unwrap_or_default();
     for l in o.looks.iter().filter(|l| l.on) {
@@ -468,14 +466,7 @@ fn flat(o: &Object, m: Affine, opacity: f32, out: &mut Vec<Flat>) {
             ),
         };
         let mut paint = l.paint.clone();
-        match &mut paint {
-            Paint::Ramp(r) => r.xform = (m * affine(&r.xform)).as_coeffs(),
-            Paint::Tile(t) => {
-                let t = std::sync::Arc::make_mut(t);
-                t.xform = (m * affine(&t.xform)).as_coeffs();
-            }
-            Paint::Flat(_) => {}
-        }
+        crate::make::place(&mut paint, m);
         out.push(Flat {
             path: m * q,
             evenodd: hole,

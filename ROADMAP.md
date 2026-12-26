@@ -6,8 +6,8 @@ Not promises; the order may change.
 2. Real camera files: check colours per camera model, add lens profiles.
 3. Real drawing tablets on every system; pens under Wayland; WinTab.
 4. Reading the monitor profile from the system.
-5. Vector Studio, in the order of its [specification](docs/VECTOR_SPECIFICATION.md): warps,
-   meshes, charts and PDF.
+5. Vector Studio, in the order of its [specification](docs/VECTOR_SPECIFICATION.md): speed with
+   large drawings, plugins, exchange with the video editor.
 6. Sound for animations.
 7. PSD import. HEIF, AVIF and JPEG XL, after a decision about codecs and patents.
 8. Developing, filters and very large brushes on the graphics card.

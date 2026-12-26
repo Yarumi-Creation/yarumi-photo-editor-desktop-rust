@@ -12,6 +12,8 @@
   tracing pictures into shapes. SVG files keep these editable for this program and look the same elsewhere.
 - Vector Studio: the SVG source beside the canvas, changing with it both ways; smaller SVG files with a comparison; copying as CSS, React, Slint
   and more; icon templates, guides and small sizes; exporting many objects and artboards at once; drawings stay sharp when zoomed in.
+- Vector Studio: warps and perspective, gradient meshes, blends, repeats, isometric and perspective grids, and charts and diagrams tied to their tables.
+- PDF: exporting drawings as shapes and text with bleed and marks, with a check before printing; opening PDF files and PDF-compatible Illustrator files.
 - Text everywhere: letters set differently within a text, superscript and subscript, OpenType features, paragraph spacing and indents,
   areas with columns, a font browser, and notes about missing fonts and text that does not fit. Letter and paragraph styles in drawings.
 - Converting an SVG on Linux left text out when its font was missing; another font is used now.

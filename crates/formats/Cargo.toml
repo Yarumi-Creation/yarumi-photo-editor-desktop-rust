@@ -9,6 +9,11 @@ license.workspace = true
 
 [dependencies]
 yarumi-document.workspace = true
+hayro-svg.workspace = true
+krilla.workspace = true
+krilla-svg.workspace = true
+ttf-parser.workspace = true
+usvg-pdf.workspace = true
 image.workspace = true
 kamadak-exif.workspace = true
 lcms2.workspace = true

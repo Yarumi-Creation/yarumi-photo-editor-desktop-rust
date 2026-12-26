@@ -67,6 +67,7 @@ pub const COMMANDS: &[Cmd] = cmds! {
         "export" "Export…" "Ctrl+Shift+E" Doc
         "export-again" "Export again with the last settings" "Ctrl+Alt+E" Doc
         "export-svg" "Export as SVG…" "" Doc
+        "export-pdf" "Export as PDF…" "" Doc
         "assets-export" "Export assets…" "" Doc
         "assets-again" "Export assets again" "" Doc
         "svg-tidy" "Export small SVG…" "" Doc
@@ -176,6 +177,15 @@ pub const COMMANDS: &[Cmd] = cmds! {
         "vec-backward" "Send backward" "" Objects
         "vec-back" "Send to back" "Ctrl+Shift+[" Objects
         "" "" "" Nothing
+        "vec-blend" "Blend" "Ctrl+Alt+B" Objects
+        "vec-repeat-grid" "Repeat in rows and columns" "" Objects
+        "vec-repeat-ring" "Repeat in a ring" "" Objects
+        "vec-repeat-mirror" "Repeat mirrored" "" Objects
+        "vec-repeat-line" "Repeat along the top object" "" Objects
+        "vec-warp" "Warp" "" Objects
+        "vec-perspective" "Perspective" "" Objects
+        "vec-make-expand" "Expand blends, copies and warps" "" Objects
+        "" "" "" Nothing
         "vec-flip-h" "Mirror objects across" "" Objects
         "vec-flip-v" "Mirror objects upright" "" Objects
         "vec-turn-right" "Turn objects right" "" Objects
@@ -195,6 +205,7 @@ pub const COMMANDS: &[Cmd] = cmds! {
         "" "" "" Nothing
         "vec-trace" "Trace a picture…" "" Doc
         "vec-pattern" "New pattern" "" Objects
+        "vec-chart" "New chart or diagram…" "" Doc
         "vec-brush" "New brush" "" Objects
         "vec-tip" "Arrowhead from the top object" "" Objects
         "" "" "" Nothing
@@ -226,6 +237,14 @@ pub const COMMANDS: &[Cmd] = cmds! {
         "vec-spread-across" "Equal gaps across" "" Objects
         "vec-spread-down" "Equal gaps down" "" Objects
         "vec-spread" "Space out…" "" Objects
+        "" "" "" Nothing
+        "vec-iso-top" "Lay on the upper isometric plane" "" Objects
+        "vec-iso-left" "Lay on the left isometric plane" "" Objects
+        "vec-iso-right" "Lay on the right isometric plane" "" Objects
+        "vec-guide-iso" "Isometric grid" "" Doc
+        "vec-guide-one" "Perspective grid, one point" "" Doc
+        "vec-guide-two" "Perspective grid, two points" "" Doc
+        "vec-guide-three" "Perspective grid, three points" "" Doc
         "" "" "" Nothing
         "vec-symbol" "New symbol" "" Objects
         "vec-detach" "Detach from symbol" "" Objects
@@ -867,7 +886,7 @@ impl App {
         if self.takes(id) {
             return self.edit_objects(id);
         }
-        if self.code_command(id) || self.deliver_command(id) {
+        if self.code_command(id) || self.deliver_command(id) || self.shape_command(id) {
             return;
         }
         if id.starts_with("vec-") || id.starts_with("node-") {
