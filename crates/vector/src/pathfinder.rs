@@ -2,9 +2,11 @@
 
 use crate::combine::{Area, Cell, area, cells, combine};
 use crate::geometry::{affine, around, contours, evenodd, path, placed, stroke};
-use kurbo::BezPath;
+use kurbo::{Affine, BezPath, Shape as _};
 use std::sync::Arc;
-use yarumi_document::art::{Art, Combine, Contour, Figure, Kind, Look, Object, ObjectId, Pen, Place, Side};
+use yarumi_document::art::{
+    Art, Combine, Contour, Figure, Kind, Look, Object, ObjectId, Paint, Pen, Place, Side, Tile,
+};
 
 /// An object, what it covers in the drawing, and the shape whose colours stand for it.
 struct Part {
@@ -220,55 +222,281 @@ pub fn outline(p: &BezPath, pen: &Pen, hole: bool, scale: f64) -> Result<BezPath
     }
 }
 
-/// Strokes become filled shapes. Returns how many did.
-pub fn expand(a: &mut Art, ids: &[ObjectId]) -> Result<usize, String> {
-    let all: Vec<ObjectId> = a
-        .walk()
+/// How much of an object's appearance becomes shapes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Depth {
+    /// Effects on outlines, copies, brushes, arrowheads and uneven widths.
+    Live,
+    /// Every stroke too.
+    Strokes,
+    /// And patterns.
+    All,
+}
+const MOST_TILES: usize = 4000;
+
+/// A pattern as objects cut by the outline it fills.
+fn laid_out(t: &Tile, q: &BezPath, look: &Look) -> Result<Object, String> {
+    let (m, [w, h]) = (affine(&t.xform), t.step());
+    let area = q.bounding_box();
+    let r = m.inverse().transform_rect_bbox(area);
+    let own = t
+        .parts
         .iter()
-        .filter(|(_, o)| {
-            o.looks
-                .iter()
-                .any(|l| l.on && l.pen().is_some() && !matches!(o.kind, Kind::Picture(_)))
-        })
-        .filter(|(_, o)| {
-            let t = a.trail(o.id);
-            // What is inside a combined shape is not drawn itself.
-            let seen = t.iter().rev().skip(1).all(|g| g.combine.is_none());
-            seen && t.iter().any(|o| ids.contains(&o.id))
-        })
-        .map(|(_, o)| o.id)
-        .collect();
-    for id in &all {
-        let scale = placed(a, *id).determinant().abs().sqrt();
-        let Some(o) = a.get(*id) else { continue };
-        let p = path(o).unwrap_or_default();
-        let mut v = Vec::new();
-        for l in o.looks.iter().filter(|l| l.on) {
-            let mut one = Object::new(o.kind.clone());
-            one.combine = o.combine;
-            one.looks = vec![l.clone()];
-            if let Some(pen) = l.pen() {
-                let q = outline(&p, pen, evenodd(o), scale)?;
-                one.kind = Kind::Shape(Figure::Path(contours(&q)));
-                one.combine = None;
-                one.looks[0].place = Place::Fill { evenodd: false };
+        .filter_map(|o| crate::geometry::bounds(o, Affine::IDENTITY));
+    let own = own.reduce(|a, b| a.union(b)).unwrap_or_default();
+    let mut parts = Vec::new();
+    let rows = ((r.y0 - own.y1) / h).floor() as i64..=((r.y1 - own.y0) / h).ceil() as i64;
+    if (rows.end() - rows.start()) as f64 * (r.width() / w + 1.0) > MOST_TILES as f64 * 4.0 {
+        return Err("The pattern has too many copies to become shapes; make it larger first".into());
+    }
+    for j in rows {
+        let off = t.shift * j as f64 * w;
+        for i in ((r.x0 - own.x1 - off) / w).floor() as i64..=((r.x1 - own.x0 - off) / w).ceil() as i64 {
+            let at = m * Affine::translate((i as f64 * w + off, j as f64 * h));
+            for o in &t.parts {
+                let edge = o
+                    .looks
+                    .iter()
+                    .filter_map(|l| l.pen())
+                    .map(|p| p.width)
+                    .fold(-1e-6, f64::max);
+                if crate::geometry::bounds(o, at).is_some_and(|b| b.inflate(edge, edge).overlaps(area)) {
+                    let mut o = (**o).clone();
+                    o.xform = (at * affine(&o.xform)).as_coeffs();
+                    parts.push(Arc::new(o));
+                }
             }
-            v.push(one);
-        }
-        let mut o = (**o).clone();
-        if v.len() == 1 {
-            let one = v.remove(0);
-            (o.kind, o.combine, o.looks) = (one.kind, one.combine, one.looks);
-        } else {
-            v.iter_mut().for_each(|c| a.number(c));
-            o.kind = Kind::Group(v.into_iter().map(Arc::new).collect());
-            (o.combine, o.looks) = (None, Vec::new());
-        }
-        if let Some(x) = a.get_mut(*id) {
-            *x = o;
+            if parts.len() > MOST_TILES {
+                return Err("The pattern has too many copies to become shapes; make it larger first".into());
+            }
         }
     }
-    Ok(all.len())
+    let mut g = Object::new(Kind::Group(parts));
+    let mut c = Object::new(Kind::Shape(Figure::Path(contours(q))));
+    c.looks.push(Look {
+        place: look.place.clone(),
+        ..Look::fill(Paint::Flat([0.0, 0.0, 0.0, 1.0]))
+    });
+    (g.clip, g.opacity) = (Some(Arc::new(c)), look.opacity);
+    Ok(g)
+}
+
+/// An object without what is live, as far as `depth` says. Effects that need pixels stay. `scale` is that of the
+/// object's surroundings on the page.
+pub fn plain(o: &Object, depth: Depth, scale: f64) -> Result<Object, String> {
+    let scale = scale * affine(&o.xform).determinant().abs().sqrt();
+    let mut new = o.clone();
+    new.effects.retain(|e| e.on && !crate::live::is_outline(&e.what));
+    if let Kind::Group(c) = &o.kind
+        && o.combine.is_none()
+    {
+        let c = c.iter().map(|c| plain(c, depth, scale).map(Arc::new));
+        let c = c.collect::<Result<Vec<_>, _>>()?;
+        let many = crate::geometry::copies(o);
+        new.kind = Kind::Group(if many == [Affine::IDENTITY] {
+            c
+        } else {
+            many.iter()
+                .map(|m| {
+                    let mut g = Object::new(Kind::Group(c.clone()));
+                    g.xform = m.as_coeffs();
+                    Arc::new(g)
+                })
+                .collect()
+        });
+        return Ok(new);
+    }
+    if matches!(o.kind, Kind::Picture(_)) {
+        return Ok(new);
+    }
+    let tiled = |l: &Look| depth == Depth::All && matches!(l.paint, Paint::Tile(_));
+    let solid = |l: &Look| {
+        l.on && (tiled(l)
+            || l.pen()
+                .is_some_and(|p| depth >= Depth::Strokes || crate::ink::is_special(p)))
+    };
+    if o.combine.is_none() && !crate::live::changes(o) && !o.looks.iter().any(solid) {
+        return Ok(new);
+    }
+    let p = path(o).unwrap_or_default();
+    let shape = |p: &BezPath| Kind::Shape(Figure::Path(contours(p)));
+    // Strokes that stay are drawn along the outline as before, so they need no object of their own.
+    if !o.looks.iter().any(solid) {
+        (new.kind, new.combine) = (shape(&p), None);
+        return Ok(new);
+    }
+    let mut v: Vec<Object> = Vec::new();
+    for l in o.looks.iter().filter(|l| l.on) {
+        let add = |v: &mut Vec<Object>, p: &BezPath, l: Look| {
+            if let (Paint::Tile(t), true) = (&l.paint, tiled(&l)) {
+                v.push(laid_out(t, p, &l)?);
+                return Ok::<_, String>(());
+            }
+            let mut one = Object::new(shape(p));
+            one.looks = vec![l];
+            v.push(one);
+            Ok(())
+        };
+        let Some(pen) = l.pen().filter(|_| solid(l)) else {
+            add(&mut v, &p, l.clone())?;
+            continue;
+        };
+        let width = if pen.fixed {
+            pen.width / scale.max(1e-9)
+        } else {
+            pen.width
+        };
+        if pen.brush.is_some() {
+            for (q, l) in crate::ink::filled(l, &p, pen, width) {
+                add(&mut v, &q, l)?;
+            }
+            continue;
+        }
+        let mut q = outline(&p, pen, evenodd(o), scale)?;
+        if crate::ink::is_special(pen) {
+            // Its edges are short lines, close enough together to look round.
+            q = crate::live::curved(&q, (width * 0.01).clamp(1e-3, 0.1));
+        }
+        let place = Place::Fill { evenodd: false };
+        add(&mut v, &q, Look { place, ..l.clone() })?;
+    }
+    new.combine = None;
+    if v.len() == 1 && v[0].clip.is_none() {
+        let one = v.remove(0);
+        (new.kind, new.looks) = (one.kind, one.looks);
+    } else {
+        new.kind = Kind::Group(v.into_iter().map(Arc::new).collect());
+        new.looks = Vec::new();
+    }
+    Ok(new)
+}
+
+/// Strokes and everything live become filled shapes. Returns how many objects changed, and what effects are left
+/// because only pixels can show them.
+pub fn expand(a: &mut Art, ids: &[ObjectId], depth: Depth) -> Result<(usize, Vec<&'static str>), String> {
+    let (mut n, mut left) = (0, Vec::new());
+    for id in a.outermost(ids) {
+        let scale = around(a, id).determinant().abs().sqrt();
+        let Some(o) = a.get(id).cloned() else { continue };
+        let mut new = plain(&o, depth, scale)?;
+        fn pixels(o: &Object, out: &mut Vec<&'static str>) {
+            out.extend(o.effects.iter().filter(|e| e.on).map(|e| e.what.label()));
+            o.children().iter().for_each(|c| pixels(c, out));
+        }
+        pixels(&new, &mut left);
+        if new == *o {
+            continue;
+        }
+        n += 1;
+        if let Kind::Group(c) = &mut new.kind {
+            c.iter_mut().for_each(|c| a.number(Arc::make_mut(c)));
+        }
+        if let Some(x) = a.get_mut(id) {
+            *x = new;
+        }
+    }
+    left.sort();
+    left.dedup();
+    Ok((n, left))
+}
+
+/// Take away what a round brush of this path covers. `rub` is in the drawing's coordinates.
+pub fn erase(a: &mut Art, ids: &[ObjectId], rub: &BezPath) -> Result<Vec<ObjectId>, String> {
+    let mut out = Vec::new();
+    let mut n = 0;
+    for id in a.outermost(ids) {
+        let m = around(a, id);
+        let Some(o) = a.get(id).cloned() else { continue };
+        if m.determinant().abs() < 1e-12 || matches!(o.kind, Kind::Picture(_)) {
+            out.push(id);
+            continue;
+        }
+        let inside: Vec<ObjectId> = if matches!(o.kind, Kind::Group(_)) && o.combine.is_none() {
+            o.children()
+                .iter()
+                .filter(|c| c.visible && !c.locked)
+                .map(|c| c.id)
+                .collect()
+        } else {
+            Vec::new()
+        };
+        if !inside.is_empty() {
+            let kept = erase(a, &inside, rub).unwrap_or_default();
+            if kept != inside {
+                n += 1;
+            }
+            out.push(id);
+            continue;
+        }
+        let back = (m * affine(&o.xform)).inverse();
+        let rub = back * rub.clone();
+        let flat = plain(&o, Depth::All, m.determinant().abs().sqrt())?;
+        let near = |p: &BezPath| !p.is_empty() && p.bounding_box().overlaps(rub.bounding_box());
+        fn cut(o: &mut Object, rub: &BezPath) -> Result<bool, String> {
+            let near = |p: &BezPath| !p.is_empty() && p.bounding_box().overlaps(rub.bounding_box());
+            if let Kind::Group(c) = &mut o.kind {
+                // A pattern as shapes: the outline that cuts it gets the hole.
+                return match &mut o.clip {
+                    Some(c) => cut(Arc::make_mut(c), rub),
+                    None => Ok(!c.is_empty()),
+                };
+            }
+            let p = path(o).unwrap_or_default();
+            if !near(&p) {
+                return Ok(!p.is_empty());
+            }
+            let q = combine(&[(p, evenodd(o)), (rub.clone(), false)], Combine::Subtract)?;
+            let left = !q.is_empty();
+            o.kind = Kind::Shape(Figure::Path(contours(&q)));
+            Ok(left)
+        }
+        if !near(
+            &path(&o)
+                .map(|p| {
+                    let r = p.bounding_box();
+                    let w = o
+                        .looks
+                        .iter()
+                        .filter_map(|l| l.pen())
+                        .map(|p| p.width)
+                        .fold(0.0, f64::max)
+                        * 4.0;
+                    kurbo::Shape::to_path(&r.inflate(w, w), 0.1)
+                })
+                .unwrap_or_default(),
+        ) {
+            out.push(id);
+            continue;
+        }
+        let mut new = flat;
+        let left = if let Kind::Group(c) = &mut new.kind {
+            let mut keep = Vec::new();
+            for mut c in std::mem::take(c) {
+                if cut(Arc::make_mut(&mut c), &rub)? {
+                    keep.push(c);
+                }
+            }
+            keep.iter_mut().for_each(|c| a.number(Arc::make_mut(c)));
+            *c = keep;
+            !c.is_empty()
+        } else {
+            cut(&mut new, &rub)?
+        };
+        n += 1;
+        if left {
+            if let Some(x) = a.get_mut(id) {
+                *x = new;
+            }
+            out.push(id);
+        } else {
+            a.remove(id);
+        }
+    }
+    if n == 0 {
+        Err("There is nothing to rub out here".into())
+    } else {
+        Ok(out)
+    }
 }
 
 /// One path with all outlines; where they overlap is a hole.
@@ -424,7 +652,6 @@ pub fn knife(a: &mut Art, ids: &[ObjectId], line: &[[f64; 2]]) -> Result<Vec<Obj
 #[cfg(test)]
 mod tests {
     use super::*;
-    use kurbo::Shape as _;
     use yarumi_document::art::Paint;
 
     fn sq(x: f64, s: f64, c: f32) -> Object {
@@ -521,7 +748,7 @@ mod tests {
             };
             o.looks.push(Look::stroke(Paint::Flat([0.0, 0.0, 0.0, 1.0]), pen));
             let id = a.add(o, None);
-            assert_eq!(expand(&mut a, &[id]).unwrap(), 1);
+            assert_eq!(expand(&mut a, &[id], Depth::Strokes).unwrap(), (1, vec![]));
             let g = a.get(id).unwrap();
             let s = g.children()[1].id;
             assert!((size(&a, s) - want).abs() < 1e-3, "{side:?} {}", size(&a, s));
@@ -580,5 +807,56 @@ mod tests {
         s.sort_by(f64::total_cmp);
         assert_eq!(s, [30.0, 70.0]);
         assert!(knife(&mut a, &v, &[[80.0, -5.0], [80.0, 20.0]]).is_err());
+    }
+
+    #[test]
+    fn appearance_becomes_shapes_and_an_eraser_takes_only_its_way() {
+        use yarumi_document::art::{Effect, What};
+        let area = |a: &Art, id: ObjectId| -> f64 {
+            fn go(o: &Object) -> f64 {
+                match &o.kind {
+                    Kind::Group(c) => c.iter().map(|c| go(c)).sum(),
+                    _ => path(o).map_or(0.0, |p| p.area().abs()),
+                }
+            }
+            go(a.get(id).unwrap())
+        };
+        let mut a = Art::default();
+        let mut o = Object::new(Kind::Shape(Figure::Rect {
+            w: 100.0,
+            h: 100.0,
+            corners: Default::default(),
+        }));
+        o.looks.push(Look::fill(Paint::Tile(Arc::new(crate::stock::pattern(
+            2,
+            20.0,
+            [0.0, 0.0, 0.0, 1.0],
+        )))));
+        let tiled = a.add(o.clone(), None);
+        assert_eq!(expand(&mut a, &[tiled], Depth::Strokes).unwrap().0, 0);
+        assert_eq!(expand(&mut a, &[tiled], Depth::All).unwrap(), (1, vec![]));
+        // Checks cover half; only whole cells touch the inside.
+        assert_eq!(area(&a, tiled), 5000.0);
+        assert!(a.walk().len() > 25 && a.walk().iter().all(|(_, o)| o.id > 0));
+
+        o.looks = vec![Look::fill(Paint::Flat([0.0, 0.0, 0.0, 1.0]))];
+        o.effects.push(Effect {
+            on: true,
+            what: What::Offset {
+                by: 10.0,
+                join: yarumi_document::art::Join::Miter,
+            },
+        });
+        let grown = a.add(o, None);
+        let mut rub = BezPath::new();
+        rub.move_to((-50.0, 40.0));
+        rub.line_to((200.0, 40.0));
+        rub.line_to((200.0, 60.0));
+        rub.line_to((-50.0, 60.0));
+        rub.close_path();
+        assert_eq!(erase(&mut a, &[grown], &rub).unwrap(), [grown]);
+        assert!((area(&a, grown) - 120.0 * 100.0).abs() < 1.0, "{}", area(&a, grown));
+        assert!(a.get(grown).unwrap().effects.is_empty());
+        assert!(erase(&mut a, &[grown], &(Affine::translate((0.0, 900.0)) * rub)).is_err());
     }
 }

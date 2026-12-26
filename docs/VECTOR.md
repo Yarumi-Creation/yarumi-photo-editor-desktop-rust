@@ -9,7 +9,7 @@ says what is done. Open the studio with its tab or F9.
 
 - Rectangles (rounded, scooped or cut corners, each by itself), ellipses, polygons, stars, lines, arcs, spirals and grids keep their
   numbers until **Object → Convert to paths**.
-- An object can have several fills and strokes: one colour, linear, radial or conic gradients; width, position, ends, joins, dashes.
+- An object can have several fills and strokes: one colour, linear, radial or conic gradients, or a pattern; width, position, ends, joins, dashes.
 - Groups can be nested, clipped, hidden and locked. Text keeps its letters, font and spacing.
 - Text and shape layers made in the other studios become objects with **Object → Turn layers into objects**.
 
@@ -41,6 +41,28 @@ The geometry comes from [linesweeper](https://github.com/jneem/linesweeper) and 
 compared with a tolerance of a billionth of the drawing's size; pieces thinner than a hundred-thousandth of it are dropped, as curves that
 nearly coincide leave such slivers. Strokes that become shapes, and the pencil, are approximations: see the
 tolerances in `vector::geometry` and `vector::nodes`.
+
+## Effects, patterns and brushes
+
+**Effects** in the panel change how an object looks and never the object: offset, round corners, roughen, zigzag, twist, wave, bulge,
+transform and repeat, and the layer effects of the other studios (shadows, glows, bevel and so on). They can be hidden, repeated and
+removed at any time. **Path → Expand appearance** turns what is seen into plain shapes; effects made of pixels, such as a shadow, stay
+effects, and the program says which.
+
+A **pattern** repeats a small drawing inside a shape. Some come with the program; **New pattern** makes one from the chosen objects,
+where an empty rectangle below the others sets what repeats. Its parts can be put back on the canvas from the Assets panel.
+
+Strokes can have changing widths, a flat pen, arrowheads (**Arrowhead from the top object** makes your own) and a **brush**: a drawing
+stretched along the line, repeated along it, or scattered around it. The line stays an editable path. **Vector brush** (B) draws
+with pen pressure; no real tablet was tried. **Width** (Shift+W) pulls a line wider or thinner at a point. **Vector eraser** (E) rubs
+parts away, and what it touches becomes plain shapes.
+
+## Tracing a picture
+
+**Object → Trace a picture…** makes shapes from the pixels that are visible: colours, greys, black and white, a silhouette or centre
+lines. The picture is not changed, and the shapes hold no pixels. Photographs give many shapes; soft gradients become bands. JPEG files
+of soft colours have invisible 8-pixel blocks that make jagged borders: raise **Smooth noise** to 3 or 4 for them. The tracing is the program's own, in
+`vector::autotrace`.
 
 ## Text
 
@@ -88,10 +110,13 @@ With two objects chosen the panel shows the contrast of their colours after WCAG
 Opening an SVG makes a drawing of real objects. Whatever is left out or changed is listed when it opens, with the line in the file.
 
 - **Read:** shapes, paths, groups, copies (`use`), style sheets inside the file, gradients, clips, masks, opacity, blending, text, and
-  pictures inside the file.
-- **Reported and left out:** patterns, filters, arrowheads (markers), animation, web content.
+  pictures inside the file, patterns, and filters that are only a blur or a drop shadow.
+- **Reported and left out:** other filters, arrowheads (markers), animation, web content.
 - **Never done:** scripts and event handlers are dropped, and nothing outside the file is loaded, neither from disk nor the network.
 - **Written:** shapes, paths, text as text (also with styled letters) or outlines, gradients, clips and embedded pictures. SVG has no conic gradients, perspective or
-  layer effects; the export says what it had to change.
+  most layer effects; the export says what it had to change.
+- **Kept editable:** effects, brushes and changing widths are written as plain shapes that any program shows, with this program's own settings beside
+  them. Opening the file here brings the settings back, unless another program changed those shapes; then the shapes count and a
+  note says so.
 
-**Convert** draws an SVG straight to pixels with resvg, so filters and patterns appear there.
+**Convert** draws an SVG straight to pixels with resvg, so all its filters appear there.

@@ -33,7 +33,9 @@ Effects work the same way.
 strokes. A drawing is a derived layer whose recipe holds that tree, so history, blending, masks, saving and export needed nothing new.
 `vector::scene` renders the tree to tiles, `vector::geometry` does the measuring and transforming, and `vector::svg` reads and writes.
 `vector::combine` joins areas (with linesweeper), `vector::pathfinder` makes objects from that, and `vector::nodes` edits points.
-The tree is checked and repaired when a file is opened. The application side is in `art`, `nodes`, `sheets` (artboards, aligning,
+`vector::live` bends outlines for live effects, `vector::ink` lays out widths, arrowheads and brushes, `vector::stock` has the patterns and
+brushes that come along, and `vector::autotrace` turns pixels into shapes. All of them run when a drawing is shown; the tree keeps the settings.
+The tree is checked and repaired when a file is opened. The application side is in `art`, `looks` (effects, brushes, tracing), `nodes`, `sheets` (artboards, aligning,
 snapping), `assets` and `letters`.
 
 `document::kit` holds what the drawings of a document share. Objects keep a copy of the colours, looks or parts they refer to, so drawing

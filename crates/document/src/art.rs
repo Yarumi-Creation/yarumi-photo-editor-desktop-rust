@@ -96,6 +96,9 @@ pub struct Object {
     /// Fills and strokes, bottom first.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub looks: Vec<Look>,
+    /// Live changes to its outlines, then to its pixels, in order. The object itself stays as it is.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub effects: Vec<Effect>,
     /// Only what lies inside this object's outlines is shown. In this object's own coordinates.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub clip: Option<Arc<Object>>,
@@ -291,7 +294,19 @@ pub struct Look {
 }
 impl Look {
     pub fn is_sound(&self) -> bool {
+        self.sound(0)
+    }
+    fn sound(&self, depth: usize) -> bool {
         let ok = |v: &[f64]| v.iter().all(|v| v.is_finite() && v.abs() < 1e12);
+        let part = |t: &Option<Tip>| {
+            t.as_ref().is_none_or(|t| {
+                ok(&[t.size])
+                    && match &t.shape {
+                        TipShape::Own(c) => path_sound(c),
+                        _ => true,
+                    }
+            })
+        };
         self.opacity.is_finite()
             && match &self.paint {
                 Paint::Flat(c) => c.iter().all(|v| v.is_finite()),
@@ -304,12 +319,27 @@ impl Look {
                         && r.stops.is_sorted_by(|a, b| a.at <= b.at)
                         && r.focus.is_none_or(|f| ok(&f))
                 }
+                Paint::Tile(t) => {
+                    ok(&[t.w, t.h, t.shift])
+                        && ok(&t.xform)
+                        && t.step().iter().all(|v| *v > 1e-6 && *v < 1e9)
+                        // These lie deeper in the file than what a group holds.
+                        && t.parts.iter().all(|o| o.sound(depth + 2))
+                }
             }
             && self.pen().is_none_or(|p| {
                 ok(&[p.width, p.miter, p.dash_offset])
                     && p.width >= 0.0
                     && ok(&p.dash)
                     && p.dash.iter().all(|d| *d >= 0.0)
+                    && p.widths.iter().all(|w| ok(w) && w[1] >= 0.0)
+                    && p.widths.is_sorted_by(|a, b| a[0] <= b[0])
+                    && p.nib.is_none_or(|n| ok(&n))
+                    && part(&p.start)
+                    && part(&p.end)
+                    && p.brush.as_ref().is_none_or(|b| {
+                        ok(&[b.gap, b.stray, b.vary, b.turn]) && b.parts.iter().all(|o| o.sound(depth + 2))
+                    })
             })
     }
     pub fn fill(paint: Paint) -> Self {
@@ -334,6 +364,96 @@ impl Look {
         }
     }
 }
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Effect {
+    #[serde(default = "yes", skip_serializing_if = "is_true")]
+    pub on: bool,
+    pub what: What,
+}
+/// Lengths are in the object's own units, angles in degrees clockwise.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum What {
+    /// Grow, or shrink when negative.
+    Offset {
+        by: f64,
+        join: Join,
+    },
+    /// Round every corner.
+    Round {
+        r: f64,
+    },
+    /// Move points at random, about every `step`.
+    Roughen {
+        size: f64,
+        step: f64,
+        smooth: bool,
+        seed: u32,
+    },
+    Zigzag {
+        size: f64,
+        step: f64,
+        smooth: bool,
+    },
+    /// Turned most in the middle.
+    Twist {
+        angle: f64,
+    },
+    /// Along x, waves of this length.
+    Wave {
+        size: f64,
+        length: f64,
+    },
+    /// Blown up in the middle, or drawn in when negative.
+    Bulge {
+        by: f64,
+    },
+    /// Moved about the middle; with copies the object stays and each copy is moved once more than the last.
+    Repeat {
+        x: f64,
+        y: f64,
+        angle: f64,
+        scale: f64,
+        copies: u32,
+    },
+    /// The filters and styles that layers have. Their lengths are in pixels of the canvas.
+    Pixels(crate::effects::Effect),
+}
+impl What {
+    pub fn label(&self) -> &'static str {
+        match self {
+            What::Offset { .. } => "Offset",
+            What::Round { .. } => "Round corners",
+            What::Roughen { .. } => "Roughen",
+            What::Zigzag { .. } => "Zigzag",
+            What::Twist { .. } => "Twist",
+            What::Wave { .. } => "Wave",
+            What::Bulge { .. } => "Bulge",
+            What::Repeat { .. } => "Transform and repeat",
+            What::Pixels(e) => e.kind.label(),
+        }
+    }
+    fn is_sound(&self) -> bool {
+        let v = match self {
+            What::Offset { by, .. } | What::Bulge { by } => vec![*by],
+            What::Round { r } => vec![*r],
+            What::Roughen { size, step, .. } | What::Zigzag { size, step, .. } => vec![*size, *step],
+            What::Twist { angle } => vec![*angle],
+            What::Wave { size, length } => vec![*size, *length],
+            What::Repeat {
+                x,
+                y,
+                angle,
+                scale,
+                copies,
+            } if *copies <= MAX_COPIES => vec![*x, *y, *angle, *scale],
+            What::Repeat { .. } => return false,
+            What::Pixels(e) => e.params.iter().map(|v| *v as f64).collect(),
+        };
+        v.iter().all(|v| v.is_finite() && v.abs() < 1e9)
+    }
+}
+pub const MAX_COPIES: u32 = 1000;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum Place {
@@ -382,6 +502,63 @@ pub struct Pen {
     /// The same width on the page however the object is scaled.
     #[serde(skip_serializing_if = "is_false")]
     pub fixed: bool,
+    /// Places along the line from 0 to 1, in order, and how much of the width it has there.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub widths: Vec<[f64; 2]>,
+    /// A flat pen: its angle in degrees and how thin it is, from 0 to 1.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub nib: Option<[f64; 2]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub start: Option<Tip>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub end: Option<Tip>,
+    /// Drawn with these objects instead of a plain line.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub brush: Option<Arc<Brush>>,
+}
+/// What an open line ends with. Its size is a multiple of the line's width.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Tip {
+    pub shape: TipShape,
+    pub size: f64,
+}
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum TipShape {
+    Arrow,
+    Open,
+    Stealth,
+    Circle,
+    Square,
+    Diamond,
+    Bar,
+    /// An outline of one's own that points to the right.
+    Own(Vec<Contour>),
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum Laid {
+    /// Once, as long as the line.
+    #[default]
+    Stretched,
+    /// One after the other, bent along.
+    Repeated,
+    /// Strewn around the line without bending.
+    Strewn,
+}
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Brush {
+    pub laid: Laid,
+    /// Drawn from left to right along the line. Only outlines, fills and strokes count.
+    pub parts: Vec<Arc<Object>>,
+    /// In the stroke's colour instead of their own.
+    pub tint: bool,
+    /// Between two copies, in lengths of one.
+    pub gap: f64,
+    /// Chance, all from 0 to 1: away from the line, in size, in direction.
+    pub stray: f64,
+    pub vary: f64,
+    pub turn: f64,
+    pub seed: u32,
 }
 impl Default for Pen {
     fn default() -> Self {
@@ -394,6 +571,11 @@ impl Default for Pen {
             dash_offset: 0.0,
             side: Side::Center,
             fixed: false,
+            widths: Vec::new(),
+            nib: None,
+            start: None,
+            end: None,
+            brush: None,
         }
     }
 }
@@ -403,6 +585,30 @@ impl Default for Pen {
 pub enum Paint {
     Flat(Rgba),
     Ramp(Ramp),
+    Tile(Arc<Tile>),
+}
+
+/// Objects repeated over the plane.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Tile {
+    /// What repeats: the area from the origin to here. Parts may reach over its edges.
+    pub w: f64,
+    pub h: f64,
+    #[serde(default)]
+    pub gap: [f64; 2],
+    /// How far each row lies to the right of the one above, in lengths of a row's step.
+    #[serde(default)]
+    pub shift: f64,
+    pub parts: Vec<Arc<Object>>,
+    /// To the coordinates of the painted object.
+    #[serde(default = "still")]
+    pub xform: Affine,
+}
+impl Tile {
+    /// From one copy to the next.
+    pub fn step(&self) -> [f64; 2] {
+        [self.w + self.gap[0], self.h + self.gap[1]]
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -511,6 +717,7 @@ impl Object {
             symbol: None,
             style: None,
             looks: Vec::new(),
+            effects: Vec::new(),
             clip: None,
             mask: None,
             attrs: Vec::new(),
@@ -535,15 +742,25 @@ impl Object {
             let n = f([c[0], c[1], c[2]]);
             c[..3].copy_from_slice(&n);
         };
+        let all = |v: &mut Vec<Arc<Object>>| v.iter_mut().for_each(|o| Arc::make_mut(o).recolor(f));
         for l in &mut self.looks {
             match &mut l.paint {
                 Paint::Flat(c) => one(c),
                 Paint::Ramp(r) => r.stops.iter_mut().for_each(|s| one(&mut s.color)),
+                Paint::Tile(t) => all(&mut Arc::make_mut(t).parts),
+            }
+            if let Place::Stroke(Pen { brush: Some(b), .. }) = &mut l.place {
+                all(&mut Arc::make_mut(b).parts);
+            }
+        }
+        for e in &mut self.effects {
+            if let What::Pixels(e) = &mut e.what {
+                e.colors = e.colors.map(f);
             }
         }
         // A mask's brightness is a number, not a colour that is seen: it stays.
         if let Kind::Group(c) = &mut self.kind {
-            c.iter_mut().for_each(|o| Arc::make_mut(o).recolor(f));
+            all(c);
         }
     }
     pub fn is_sound(&self) -> bool {
@@ -563,15 +780,13 @@ impl Object {
             Figure::Polygon { r, sides, inner } => ok(&[*r, *inner]) && (3..=1000).contains(sides),
             Figure::Line { x, y } => ok(&[*x, *y]),
             Figure::Spiral { r, inner, turns } => ok(&[*r, *inner, *turns]) && turns.abs() <= 1000.0,
-            Figure::Path(c) => c
-                .iter()
-                .flat_map(|c| &c.nodes)
-                .all(|n| ok(&n.at) && ok(&n.before) && ok(&n.after)),
+            Figure::Path(c) => path_sound(c),
         };
         depth < MAX_DEPTH
             && ok(&self.xform)
             && self.opacity.is_finite()
-            && self.looks.iter().all(Look::is_sound)
+            && self.looks.iter().all(|l| l.sound(depth))
+            && self.effects.iter().all(|e| e.what.is_sound())
             && self.clip.iter().chain(&self.mask).all(|o| o.sound(depth + 1))
             && match &self.kind {
                 Kind::Group(_) => true,
@@ -580,6 +795,13 @@ impl Object {
                 Kind::Picture(p) => ok(&[p.w, p.h]),
             }
     }
+}
+
+fn path_sound(c: &[Contour]) -> bool {
+    let ok = |v: &[f64]| v.iter().all(|v| v.is_finite() && v.abs() < 1e12);
+    c.iter()
+        .flat_map(|c| &c.nodes)
+        .all(|n| ok(&n.at) && ok(&n.before) && ok(&n.after))
 }
 
 impl Art {

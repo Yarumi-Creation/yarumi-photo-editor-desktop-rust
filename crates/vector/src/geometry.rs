@@ -299,8 +299,16 @@ pub fn reshape(o: &mut Object, t: Affine) -> bool {
     true
 }
 
-/// The outline of one object in its own coordinates; for pictures their box, for plain groups nothing.
+/// The outline of one object in its own coordinates, with its effects; for pictures their box, for plain groups nothing.
 pub fn path(o: &Object) -> Option<BezPath> {
+    let p = bare(o)?;
+    Some(match &o.kind {
+        Kind::Picture(_) => p,
+        _ => crate::live::outline(o, p),
+    })
+}
+/// The same without effects.
+pub fn bare(o: &Object) -> Option<BezPath> {
     match &o.kind {
         Kind::Group(c) => o.combine.map(|how| crate::combine::live(c, how)),
         Kind::Shape(f) => Some(figure_path(f)),
@@ -328,23 +336,56 @@ pub(crate) fn style(p: &Pen, width: f64) -> kurbo::Stroke {
             art::Join::Bevel => kurbo::Join::Bevel,
         })
         .with_miter_limit(p.miter.max(1.0));
-    // Dashes far shorter than can be seen would only take time.
-    if p.dash.iter().sum::<f64>() > width * 1e-3 && p.dash.iter().all(|d| *d >= 0.0) {
-        s.with_dashes(p.dash_offset, p.dash.iter().copied())
-    } else {
+    let d = dashes(p, width);
+    if d.is_empty() {
         s
+    } else {
+        s.with_dashes(p.dash_offset, d)
     }
+}
+/// Dashes far shorter than can be seen would only take time. Their number is always even.
+pub(crate) fn dashes(p: &Pen, width: f64) -> Vec<f64> {
+    if p.dash.iter().sum::<f64>() > width * 1e-3 && p.dash.iter().all(|d| *d >= 0.0) {
+        let odd = if p.dash.len() % 2 == 1 { &p.dash[..] } else { &[] };
+        [&p.dash[..], odd].concat()
+    } else {
+        Vec::new()
+    }
+}
+
+/// The transforms under which an object that is a plain group is drawn.
+pub fn copies(o: &Object) -> Vec<Affine> {
+    let mut v = vec![Affine::IDENTITY];
+    let Kind::Group(c) = &o.kind else { return v };
+    if o.combine.is_some() || !crate::live::changes(o) {
+        return v;
+    }
+    let all = c
+        .iter()
+        .filter_map(|c| bounds(c, Affine::IDENTITY))
+        .reduce(|a, b| a.union(b));
+    let Some(mut r) = all else { return v };
+    for e in o.effects.iter().filter(|e| e.on) {
+        if !matches!(e.what, art::What::Repeat { .. }) {
+            continue;
+        }
+        let w = crate::live::copies(&e.what, r);
+        r = w
+            .iter()
+            .map(|m| m.transform_rect_bbox(r))
+            .reduce(|a, b| a.union(b))
+            .unwrap_or(r);
+        if w.len() * v.len() > art::MAX_COPIES as usize {
+            break;
+        }
+        v = w.iter().flat_map(|m| v.iter().map(move |n| *m * *n)).collect();
+    }
+    v
 }
 
 /// The area a pen covers along a path.
 pub fn stroke(p: &BezPath, pen: &Pen, width: f64) -> BezPath {
-    // Finer than a pixel for wide lines, never so fine that it takes forever.
-    kurbo::stroke(
-        p,
-        &style(pen, width),
-        &Default::default(),
-        (width * 0.01).clamp(1e-4, 0.05),
-    )
+    crate::ink::stroke(p, pen, width)
 }
 
 /// The box around an object's outlines after `m`; strokes are not counted.
@@ -352,8 +393,11 @@ pub fn bounds(o: &Object, m: Affine) -> Option<Rect> {
     let m = m * affine(&o.xform);
     let join = |a: Option<Rect>, b: Rect| Some(a.map_or(b, |a| a.union(b)));
     match &o.kind {
-        Kind::Group(c) if o.combine.is_none() => c.iter().filter_map(|c| bounds(c, m)).fold(None, join),
-        Kind::Text(_) if area_of(o).is_some() => Some(m.transform_rect_bbox(area_of(o)?)),
+        Kind::Group(c) if o.combine.is_none() => copies(o)
+            .iter()
+            .flat_map(|k| c.iter().filter_map(move |c| bounds(c, m * *k)))
+            .fold(None, join),
+        Kind::Text(_) if area_of(o).is_some() && !crate::live::changes(o) => Some(m.transform_rect_bbox(area_of(o)?)),
         _ => {
             let p = path(o)?;
             (!p.is_empty())
@@ -537,7 +581,9 @@ fn touches(o: &Object, at: Point, near: f64) -> bool {
         return false;
     }
     match &o.kind {
-        Kind::Group(c) if o.combine.is_none() => c.iter().any(|c| c.visible && touches(c, q, near)),
+        Kind::Group(c) if o.combine.is_none() => copies(o)
+            .iter()
+            .any(|k| c.iter().any(|c| c.visible && touches(c, k.inverse() * q, near))),
         Kind::Picture(p) => (0.0..=p.w).contains(&q.x) && (0.0..=p.h).contains(&q.y),
         // Letters are thin; their box is what one aims at.
         Kind::Text(_) => path(o).is_some_and(|p| !p.is_empty() && p.bounding_box().inflate(near, near).contains(q)),
@@ -545,7 +591,12 @@ fn touches(o: &Object, at: Point, near: f64) -> bool {
             let p = path(o).unwrap_or_default();
             let filled = o.looks.iter().any(|l| l.on && l.pen().is_none());
             let pen = o.looks.iter().filter(|l| l.on).filter_map(|l| l.pen());
-            let reach = pen.map(|p| p.width / 2.0).fold(0.0, f64::max) + near;
+            // Arrowheads and uneven lines can be wider.
+            let most = |p: &Pen| {
+                let tip = p.start.iter().chain(&p.end).map(|t| t.size * 1.8).fold(0.5, f64::max);
+                p.width * p.widths.iter().map(|w| w[1] / 2.0).fold(tip, f64::max)
+            };
+            let reach = pen.map(most).fold(0.0, f64::max) + near;
             if !p.bounding_box().inflate(reach, reach).contains(q) {
                 return false;
             }
@@ -612,7 +663,7 @@ pub fn to_path(o: &mut Object) -> bool {
     if plain || matches!(o.kind, Kind::Shape(Figure::Path(_)) | Kind::Picture(_)) {
         return false;
     }
-    let Some(p) = path(o) else { return false };
+    let Some(p) = bare(o) else { return false };
     o.kind = Kind::Shape(Figure::Path(contours(&p)));
     o.combine = None;
     true

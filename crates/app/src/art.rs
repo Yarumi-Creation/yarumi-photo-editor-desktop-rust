@@ -31,6 +31,7 @@ pub struct State {
     /// Ctrl is held: nothing snaps.
     pub loose: bool,
     pub regions: Option<crate::nodes::Regions>,
+    pub looks: crate::looks::State,
 }
 
 /// A drawing that can be worked on.
@@ -311,7 +312,13 @@ const SIDES: [(&str, Side); 3] = [
     ("Inside", Side::Inside),
     ("Outside", Side::Outside),
 ];
-const PAINTS: [&str; 4] = ["One colour", "Linear gradient", "Radial gradient", "Conic gradient"];
+const PAINTS: [&str; 5] = [
+    "One colour",
+    "Linear gradient",
+    "Radial gradient",
+    "Conic gradient",
+    "Pattern",
+];
 
 fn choose<T: PartialEq + Copy>(id: &str, label: &str, list: &[(&str, T)], now: T) -> Param {
     let at = list.iter().position(|x| x.1 == now).unwrap_or(0);
@@ -1145,6 +1152,7 @@ impl App {
             v.push(p::button("add-fill", "Add a fill"));
             v.push(p::button("add-stroke", "Add a stroke"));
         }
+        self.effect_params(o, &mut v);
         for (k, t) in o.attrs.iter().filter(|(k, _)| k.starts_with('<')) {
             v.push(p::note(&format!("{}: {t}", k.trim_matches(['<', '>']))));
         }
@@ -1247,6 +1255,12 @@ impl App {
                 v.push(p::button(&id("turn-round"), "Turn the gradient round"));
                 v.push(p::percent(&id("alpha"), "Strength", l.opacity));
             }
+            Paint::Tile(_) => {}
+        }
+        if let Paint::Tile(t) = &l.paint {
+            v.push(p::choice(&id("paint"), "Paint", PAINTS, 4));
+            self.tile_look_params(i, t, v);
+            v.push(p::percent(&id("alpha"), "Strength", l.opacity));
         }
         match &l.place {
             Place::Fill { evenodd } => v.push(p::tip(
@@ -1275,6 +1289,7 @@ impl App {
                     v.push(p::number(&id("offset"), "Dash start", short(q.dash_offset)));
                 }
                 v.push(p::toggle(&id("fixed"), "Same width at any scale", q.fixed));
+                self.line_params(i, q, v);
             }
         }
         if i + 1 < n {
@@ -1357,6 +1372,24 @@ impl App {
                 return self.put_art(b.layer, art, "Change size and place", true);
             }
             _ => {}
+        }
+        if let Some(i) = id
+            .strip_suffix(":brush")
+            .and_then(|k| k.strip_prefix('k')?.parse::<usize>().ok())
+        {
+            let brush = self.brush_at(v);
+            // The entry after the last brush is the one it has.
+            if v > 0.5 && brush.is_none() {
+                return;
+            }
+            for id in ids {
+                let Some(o) = art.get_mut(id) else { continue };
+                if let Some(Place::Stroke(q)) = o.looks.get_mut(i).map(|l| &mut l.place) {
+                    q.brush.clone_from(&brush);
+                    o.style = None;
+                }
+            }
+            return self.put_art(b.layer, art, "Change brush", true);
         }
         let (looks, range) = (self.new_looks(false), self.letters.range);
         for i in ids {
@@ -1793,11 +1826,18 @@ fn set_object(
 ) {
     match id {
         // What a style sets is changed by hand here, so the object no longer follows it.
-        "opacity" | "blend" | "add-fill" | "add-stroke" => o.style = None,
+        "opacity" | "blend" | "add-fill" | "add-stroke" | "add-effect" => o.style = None,
         _ if id.starts_with('k') => o.style = None,
         _ => {}
     }
+    if let Some((i, what)) = id.strip_prefix('e').and_then(|s| s.split_once(':'))
+        && let Ok(i) = i.parse::<usize>()
+    {
+        o.style = None;
+        return crate::looks::set_effect(o, i, what, v, number, color);
+    }
     match id {
+        "add-effect" => crate::looks::add_effect(o, v),
         "opacity" => o.opacity = v / 100.0,
         "blend" => o.blend = BlendMode::ALL[(v as usize).min(BlendMode::ALL.len() - 1)],
         "combine" if o.combine.is_some() => o.combine = Some(chosen(&COMBINE, v)),
@@ -1879,7 +1919,12 @@ fn set_look(
             c[..3].copy_from_slice(&n);
         }
     };
-    if what == "color" || what == "alpha" || what == "paint" || what.starts_with('s') && what.contains(':') {
+    if what == "color"
+        || what == "alpha"
+        || what == "paint"
+        || what.starts_with("t-")
+        || what.starts_with('s') && what.contains(':')
+    {
         l.swatch = None;
     }
     if let Some((n, what)) = what.strip_prefix('s').and_then(|s| s.split_once(':')) {
@@ -1903,6 +1948,9 @@ fn set_look(
         }
         return;
     }
+    if let (Paint::Tile(t), true) = (&mut l.paint, what.starts_with("t-")) {
+        return crate::looks::set_tile(t, what, v, number, color);
+    }
     match (what, &mut l.paint) {
         ("on", _) => l.on = v > 0.5,
         ("color", Paint::Flat(c)) => put(c),
@@ -1911,9 +1959,16 @@ fn set_look(
         ("paint", paint) => {
             let kind = match v as usize {
                 0 => {
-                    if let Paint::Ramp(r) = paint {
-                        *paint = Paint::Flat(r.color(0.0));
+                    match paint {
+                        Paint::Ramp(r) => *paint = Paint::Flat(r.color(0.0)),
+                        Paint::Tile(t) => *paint = Paint::Flat(crate::looks::sample(t)),
+                        Paint::Flat(_) => {}
                     }
+                    return;
+                }
+                4 => {
+                    let size = frame.map_or(0.0, |r| r.width().max(r.height()));
+                    *paint = crate::looks::first_pattern(paint, size);
                     return;
                 }
                 1 => RampKind::Linear,
@@ -1929,6 +1984,16 @@ fn set_look(
                     },
                 ],
                 Paint::Ramp(r) => r.stops.clone(),
+                Paint::Tile(t) => vec![
+                    Stop {
+                        at: 0.0,
+                        color: crate::looks::sample(t),
+                    },
+                    Stop {
+                        at: 1.0,
+                        color: [1.0; 4],
+                    },
+                ],
             };
             let r = frame.unwrap_or(Rect::new(0.0, 0.0, 1.0, 1.0));
             let c = r.center();
@@ -1986,6 +2051,7 @@ fn set_look(
                 };
             }
         }
+        (Place::Stroke(q), _) => crate::looks::set_pen(q, what, v),
         _ => {}
     }
 }

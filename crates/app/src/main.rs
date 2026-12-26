@@ -20,6 +20,7 @@ mod jobs;
 mod lapse;
 mod letters;
 mod library;
+mod looks;
 mod merge;
 mod nodes;
 mod paint;

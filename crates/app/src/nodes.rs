@@ -53,13 +53,13 @@ pub struct NodeGrip {
 }
 
 /// From an object's own coordinates to the canvas and back.
-struct Way<'a> {
+pub struct Way<'a> {
     b: &'a Board,
     m: Affine,
     back: Affine,
 }
 impl<'a> Way<'a> {
-    fn new(b: &'a Board, id: ObjectId) -> Option<Self> {
+    pub fn new(b: &'a Board, id: ObjectId) -> Option<Self> {
         let m = geometry::placed(&b.art, id);
         (m.determinant().abs() > 1e-12).then(|| Self {
             b,
@@ -67,11 +67,11 @@ impl<'a> Way<'a> {
             back: m.inverse(),
         })
     }
-    fn out(&self, p: [f64; 2]) -> P {
+    pub fn out(&self, p: [f64; 2]) -> P {
         let q = self.m * Point::new(p[0], p[1]);
         self.b.to_canvas((q.x, q.y))
     }
-    fn own(&self, p: P) -> Point {
+    pub fn own(&self, p: P) -> Point {
         self.back * Point::from(self.b.to_art(p))
     }
 }
@@ -623,11 +623,8 @@ impl App {
             "vec-crop" => self.change_objects("Crop objects", pathfinder::crop),
             "vec-compound" => self.change_objects("Join as one path", pathfinder::compound),
             "vec-release" => self.change_objects("Take path apart", pathfinder::release),
-            "vec-expand" => self.change_objects("Outline strokes", |a, i| match pathfinder::expand(a, i)? {
-                0 => Err("Nothing chosen has a stroke".into()),
-                _ => Ok(i.to_vec()),
-            }),
             "vec-same-fill" | "vec-same-stroke" | "vec-same-look" | "vec-same-kind" => self.choose_same(id),
+            _ if self.look_command(id) => {}
             _ => tracing::error!("command {id} is not connected"),
         }
     }
@@ -953,6 +950,14 @@ impl App {
             );
         };
         match self.tool.id.as_str() {
+            "width" => {
+                for (_, _, _, a, e) in self.rims() {
+                    let (a, e) = (at(a), at(e));
+                    let _ = write!(faint, "M{:.1} {:.1}L{:.1} {:.1} ", a.0, a.1, e.0, e.1);
+                    ring(out, a, 4.0);
+                    ring(out, e, 4.0);
+                }
+            }
             "node" => {
                 for id in self.chosen() {
                     let (Some(o), Some(w)) = (b.art.get(id), Way::new(b, id)) else {

@@ -15,9 +15,10 @@ use std::sync::Arc;
 use svgtypes::{Align, AspectRatio, LengthUnit, SimplePathSegment};
 use yarumi_document::BlendMode;
 use yarumi_document::art::{
-    Art, Cap, Corner, CornerKind, Figure, Join, Kind, Look, MAX_DEPTH, Object, Page, Paint, Pen, Picture, Place, Ramp,
-    RampKind, Spread, Stop, from_base64,
+    Art, Cap, Corner, CornerKind, Effect, Figure, Join, Kind, Look, MAX_DEPTH, Object, Page, Paint, Pen, Picture,
+    Place, Ramp, RampKind, Spread, Stop, Tile, What, from_base64,
 };
+use yarumi_document::effects::{self, EffectKind};
 use yarumi_document::transform::Mat3;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -330,7 +331,26 @@ impl<'a, 'i> Reader<'a, 'i> {
         );
         let xform = crate::scene::mat(&place.as_coeffs());
         let mut art = Art::default();
+        /// Lengths of filters from the units of their element to pixels.
+        fn pixels(o: &mut Object, around: f64) {
+            let k = around * Affine::new(o.xform).determinant().abs().sqrt();
+            for e in &mut o.effects {
+                if let What::Pixels(e) = &mut e.what
+                    && !e.enabled
+                {
+                    let lengths = if e.kind == EffectKind::DropShadow { 1..3 } else { 0..1 };
+                    e.params[lengths].iter_mut().for_each(|v| *v *= k as f32);
+                    e.enabled = true;
+                    e.validate();
+                }
+            }
+            if let Kind::Group(c) = &mut o.kind {
+                c.iter_mut().for_each(|c| pixels(Arc::make_mut(c), k));
+            }
+        }
+        let k = place.determinant().abs().sqrt();
         for mut o in objects {
+            pixels(&mut o, k);
             art.number(&mut o);
             art.objects.push(Arc::new(o));
         }
@@ -658,6 +678,25 @@ impl<'a, 'i> Reader<'a, 'i> {
         let mut extra = Affine::IDENTITY;
         let mut clip = None;
         let shape = |f: Figure| Some(Kind::Shape(f));
+        if let Some(j) = n.attribute("data-yarumi-object").filter(|_| !a.clip) {
+            if n.attribute("data-yarumi-sum") == Some(&super::sum(self.doc, n))
+                && let Some(mut o) = serde_json::from_str::<Object>(j).ok().filter(|o| o.is_sound())
+            {
+                super::strip(&mut o);
+                o.xform = (place * Affine::new(o.xform)).as_coeffs();
+                if let Some(i) = n.children().find(|c| c.is_element()).and_then(|c| c.attribute("id"))
+                    && o.name.is_empty()
+                {
+                    o.name = i.chars().take(200).collect();
+                }
+                return Some(o);
+            }
+            self.note(
+                n,
+                Level::Changed,
+                "live settings do not fit what another program changed; the shapes were taken as they are",
+            );
+        }
         let kind = match tag.name() {
             "g" | "a" | "svg" | "switch" => {
                 let mut v = Vec::new();
@@ -991,12 +1030,15 @@ impl<'a, 'i> Reader<'a, 'i> {
             if matches!(o.kind, Kind::Shape(_) | Kind::Text(_)) {
                 o.looks = self.looks(n, own, b, o, back);
             }
-            if own.get("filter").is_some_and(|v| v != "none") {
-                self.note(
-                    n,
-                    Level::LeftOut,
-                    "filters such as blur and shadow; the objects are shown without them",
-                );
+            if let Some(v) = own.get("filter").filter(|v| *v != "none").cloned() {
+                match self.filter(n, &v, b) {
+                    Some(list) => o.effects = list,
+                    None => self.note(
+                        n,
+                        Level::LeftOut,
+                        "filters other than blur and shadow; the objects are shown without them",
+                    ),
+                }
             }
             let marked = ["marker-start", "marker-mid", "marker-end"]
                 .iter()
@@ -1193,10 +1235,13 @@ impl<'a, 'i> Reader<'a, 'i> {
                 let Some(t) = self.target(n, v) else { return other(self) };
                 match t.tag_name().name() {
                     "linearGradient" | "radialGradient" => self.gradient(t, b, area, back),
-                    "pattern" => {
-                        self.note(n, Level::LeftOut, "pattern fills");
-                        other(self)
-                    }
+                    "pattern" => match self.pattern(t, b, area, back) {
+                        Some(p) => Some(p),
+                        None => {
+                            self.note(n, Level::LeftOut, "a pattern without a size or contents");
+                            other(self)
+                        }
+                    },
                     _ => other(self),
                 }
             }
@@ -1206,6 +1251,179 @@ impl<'a, 'i> Reader<'a, 'i> {
             }
             _ => flat(self.color(n, v, b)),
         }
+    }
+
+    /// A blur or a shadow. Lengths are in the units here; [`Reader::root`] turns them into pixels.
+    fn filter(&mut self, n: Node<'a, 'i>, v: &str, b: &Around) -> Option<Vec<Effect>> {
+        let mut parts: Vec<Node> = Vec::new();
+        if v.starts_with("url(") {
+            let t = self.target(n, v).filter(|t| t.tag_name().name() == "filter")?;
+            if t.attribute("primitiveUnits") == Some("objectBoundingBox") {
+                return None;
+            }
+            parts.extend(t.children().filter(|c| c.is_element()));
+        }
+        let [one] = parts[..] else { return None };
+        let two = |k: &str, d: f64| {
+            let v: Vec<f64> = one
+                .attribute(k)
+                .unwrap_or("")
+                .split([' ', ','])
+                .filter_map(|v| v.parse().ok())
+                .collect();
+            (
+                v.first().copied().unwrap_or(d),
+                v.get(1).or(v.first()).copied().unwrap_or(d),
+            )
+        };
+        let source = |v: Option<&str>| v.is_none_or(|v| v == "SourceGraphic");
+        if !source(one.attribute("in")) {
+            return None;
+        }
+        let (sx, sy) = two(
+            "stdDeviation",
+            if one.tag_name().name() == "feDropShadow" {
+                2.0
+            } else {
+                0.0
+            },
+        );
+        if (sx - sy).abs() > 1e-3 * sx.max(sy) {
+            return None;
+        }
+        let mut e = match one.tag_name().name() {
+            "feGaussianBlur" => {
+                let mut e = effects::Effect::new(EffectKind::GaussianBlur);
+                e.params[0] = sx as f32 * 2.0;
+                e
+            }
+            "feDropShadow" => {
+                let (dx, dy) = (two("dx", 2.0).0, two("dy", 2.0).0);
+                let own = |k: &str| {
+                    let inline = simplecss::DeclarationTokenizer::from(one.attribute("style").unwrap_or(""));
+                    let v = inline.filter(|d| d.name == k).map(|d| d.value).last();
+                    v.or(one.attribute(k)).map(str::to_string)
+                };
+                let c = self
+                    .color(one, &own("flood-color").unwrap_or("black".into()), b)
+                    .unwrap_or([0.0, 0.0, 0.0, 1.0]);
+                let a = own("flood-opacity").and_then(|v| ratio(&v)).unwrap_or(1.0) * c[3];
+                let mut e = effects::Effect::new(EffectKind::DropShadow);
+                e.params = vec![
+                    dy.atan2(-dx).to_degrees() as f32,
+                    dx.hypot(dy) as f32,
+                    sx as f32 * 2.0,
+                    a * 100.0,
+                ];
+                e.colors[0] = [c[0], c[1], c[2]];
+                e
+            }
+            _ => return None,
+        };
+        // Not in pixels yet.
+        e.enabled = false;
+        Some(vec![Effect {
+            on: true,
+            what: What::Pixels(e),
+        }])
+    }
+
+    fn pattern(&mut self, t: Node<'a, 'i>, b: &Around, area: Option<Rect>, back: Affine) -> Option<Paint> {
+        let mut chain = vec![t];
+        while let Some(href) = chain
+            .last()
+            .and_then(|n| n.attribute((XLINK, "href")).or(n.attribute("href")))
+        {
+            match self.target(t, href) {
+                Some(u) if !chain.contains(&u) && chain.len() < 32 => chain.push(u),
+                _ => break,
+            }
+        }
+        let find = |k: &str| chain.iter().find_map(|n| n.attribute(k));
+        let source = chain.iter().find(|n| n.children().any(|c| c.is_element())).copied()?;
+        if self.open.contains(&source.id()) {
+            return None;
+        }
+        let boxed = find("patternUnits") != Some("userSpaceOnUse");
+        let mut num = |k: &str, side: usize| {
+            let v = find(k).unwrap_or("0");
+            match v.trim().strip_suffix('%') {
+                Some(p) if boxed => p.parse::<f64>().map_or(0.0, |p| p / 100.0),
+                _ => self.length(t, v, b, side).unwrap_or(0.0),
+            }
+        };
+        let (mut x, mut y) = (num("x", 0), num("y", 1));
+        let (mut w, mut h) = (num("width", 0), num("height", 1));
+        let r = area.filter(|r| r.width() > 0.0 && r.height() > 0.0);
+        if boxed {
+            let r = r?;
+            (x, w) = (r.x0 + x * r.width(), w * r.width());
+            (y, h) = (r.y0 + y * r.height(), h * r.height());
+        }
+        if !(w > 1e-6 && h > 1e-6 && w < 1e9 && h < 1e9) {
+            return None;
+        }
+        let own = self.style(source);
+        // Inside, colours come from around the pattern, not from what is painted with it.
+        let plain = Around {
+            style: Rc::default(),
+            ..b.clone()
+        };
+        let mut c = self.inside(source, &own, &plain);
+        self.open.push(source.id());
+        let mut v = Vec::new();
+        self.children(source, &c, &mut v);
+        self.open.pop();
+        let inner = if let Some(vb) = chain.iter().find_map(|n| view_box(*n)) {
+            c.view = (vb.width(), vb.height());
+            self.fit(source, vb, w, h).0
+        } else if find("patternContentUnits") == Some("objectBoundingBox") {
+            let r = r?;
+            Affine::scale_non_uniform(r.width(), r.height())
+        } else {
+            // Measured from the corner of the copy, as browsers do it.
+            Affine::IDENTITY
+        };
+        for o in &mut v {
+            o.xform = (inner * Affine::new(o.xform)).as_coeffs();
+        }
+        let turn = find("patternTransform")
+            .and_then(|v| svgtypes::Transform::from_str(v).ok())
+            .map_or(Affine::IDENTITY, |t| Affine::new([t.a, t.b, t.c, t.d, t.e, t.f]));
+        let m = (if boxed { Affine::IDENTITY } else { back }) * turn * Affine::translate((x, y));
+        if v.is_empty() || !m.is_finite() {
+            return None;
+        }
+        // What reaches over an edge is cut there in SVG.
+        let cell = Rect::new(0.0, 0.0, w, h);
+        let over = v.iter().any(|o| {
+            let edge = o
+                .looks
+                .iter()
+                .filter_map(|l| l.pen())
+                .map(|p| p.width / 2.0)
+                .fold(0.0, f64::max);
+            crate::geometry::bounds(o, Affine::IDENTITY)
+                .is_some_and(|b| cell.inflate(1e-3, 1e-3).union(b.inflate(edge, edge)) != cell.inflate(1e-3, 1e-3))
+        });
+        let mut parts: Vec<Arc<Object>> = v.into_iter().map(Arc::new).collect();
+        if over {
+            let mut g = Object::new(Kind::Group(parts));
+            g.clip = Some(Arc::new(Object::new(Kind::Shape(Figure::Rect {
+                w,
+                h,
+                corners: Default::default(),
+            }))));
+            parts = vec![Arc::new(g)];
+        }
+        Some(Paint::Tile(Arc::new(Tile {
+            w,
+            h,
+            gap: [0.0; 2],
+            shift: 0.0,
+            parts,
+            xform: m.as_coeffs(),
+        })))
     }
 
     fn gradient(&mut self, t: Node<'a, 'i>, b: &Around, area: Option<Rect>, back: Affine) -> Option<Paint> {

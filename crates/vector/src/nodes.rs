@@ -210,6 +210,11 @@ fn fit(q: &mut [(Point, f64)], u: Vec2, w: Vec2, rounds: usize) -> (CubicBez, f6
 
 /// Curves through a hand-drawn line, nowhere further away than `tolerance`. Sharp turns become corners.
 pub fn trace(line: &[P2], tolerance: f64, closed: bool) -> Option<Contour> {
+    trace_with(line, tolerance, closed, 50.0)
+}
+/// The same with corners where it turns by more than `corner` degrees.
+pub fn trace_with(line: &[P2], tolerance: f64, closed: bool, corner: f64) -> Option<Contour> {
+    let limit = corner.to_radians().cos();
     let mut v: Vec<Point> = Vec::new();
     for p in line {
         if v.last().is_none_or(|l| (pt(*p) - *l).hypot() > 1e-9) {
@@ -244,7 +249,7 @@ pub fn trace(line: &[P2], tolerance: f64, closed: bool) -> Option<Contour> {
         let d = last - v[i];
         if d.hypot() > 0.0 { d / d.hypot() } else { Vec2::ZERO }
     };
-    // A corner turns by more than 50 degrees; of neighbours only the sharpest counts.
+    // Of neighbouring corners only the sharpest counts.
     let bend = |i: usize| -(ahead(i, 1, false).dot(ahead(i, -1, false)));
     let sharp: Vec<f64> = (0..n)
         .map(|i| if i == 0 || i == n - 1 { -1.0 } else { bend(i) })
@@ -253,7 +258,7 @@ pub fn trace(line: &[P2], tolerance: f64, closed: bool) -> Option<Contour> {
     for i in 1..n - 1 {
         let near = |j: &usize| *j != i && (v[*j] - v[i]).hypot() < reach;
         let rival = (0..i).rev().take_while(near).chain((i + 1..n).take_while(near));
-        if sharp[i] < 0.64
+        if sharp[i] < limit
             && rival
                 .into_iter()
                 .all(|j| sharp[j] > sharp[i] || (sharp[j] == sharp[i] && j > i) || j == 0 || j == n - 1)
@@ -262,7 +267,7 @@ pub fn trace(line: &[P2], tolerance: f64, closed: bool) -> Option<Contour> {
         }
     }
     cuts.push(n - 1);
-    let seamless = closed && ahead(0, 1, true).dot(ahead(n - 1, -1, true)) < -0.64;
+    let seamless = closed && ahead(0, 1, true).dot(ahead(n - 1, -1, true)) < -limit;
     let mut out = vec![Anchor::corner(v[0].x, v[0].y)];
     for c in cuts.windows(2) {
         let (a, b) = (c[0], c[1]);

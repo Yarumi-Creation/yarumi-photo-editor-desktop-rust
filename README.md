@@ -30,7 +30,7 @@ To remove it: Settings → Apps on Windows, `~/.local/opt/yarumi-photo/bin/yarum
   selections, transforms, text, shapes and paths. 8, 16 and 32 bits per channel.
 - **Painting Studio**: over 60 brushes and your own, drawing guides and perspective, line-art fills, pixel art with tile maps, animation with
   a timeline and onion skins, comic pages with panels and bubbles, floating references, time-lapse recording.
-- **Vector Studio** (new, still growing): shapes, paths and text that stay editable, gradients, groups, SVG in and out.
+- **Vector Studio** (new, still growing): shapes, paths and text that stay editable, gradients, live effects, brushes, tracing, SVG in and out.
 - **Develop**: RAW files and ordinary pictures without touching the original: tone, colour, curves, detail, optics, geometry and local
   masks; presets.
 - **Library**: import, ratings, labels, keywords, albums, search, duplicates, XMP sidecars.

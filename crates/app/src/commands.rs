@@ -179,9 +179,15 @@ pub const COMMANDS: &[Cmd] = cmds! {
         "vec-path" "Convert to paths" "Ctrl+Shift+O" Objects
         "vec-clip" "Clip with the top object" "" Objects
         "vec-unclip" "Release the clipping" "" Objects
+        "vec-trace" "Trace a picture…" "" Doc
+        "vec-pattern" "New pattern" "" Objects
+        "vec-brush" "New brush" "" Objects
+        "vec-tip" "Arrowhead from the top object" "" Objects
+        "" "" "" Nothing
         "vec-text-path" "Text along a path" "" Objects
         "vec-text-free" "Text off the path" "" Objects
         "vec-expand" "Outline strokes" "" Objects
+        "vec-appearance" "Expand appearance" "" Objects
         "" "" "" Nothing
         "vec-same-look" "Choose all that look the same" "" Objects
         "vec-same-fill" "Choose all with this fill" "" Objects

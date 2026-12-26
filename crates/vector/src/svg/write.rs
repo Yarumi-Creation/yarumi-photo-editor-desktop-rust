@@ -8,8 +8,9 @@ use std::fmt::Write;
 use std::sync::Arc;
 use yarumi_document::art::{
     Art, Cap, CornerKind, Figure, Join, Kind, Look, Object, Paint, Pen, Place, Ramp, RampKind, Side, Spread, Stop,
-    to_base64,
+    Tile, What, to_base64,
 };
+use yarumi_document::effects::{self, EffectKind};
 use yarumi_document::layer::GradientShape;
 use yarumi_document::transform::Mat3;
 use yarumi_document::{BlendMode, Document, Layer, LayerKind, Rgba};
@@ -49,6 +50,11 @@ struct Writer<'a> {
     ids: HashSet<String>,
     level: usize,
     notes: Vec<String>,
+    /// From where objects are being written to the canvas, for lengths in pixels.
+    around: Affine,
+    /// Inside something whose live settings are kept as a whole.
+    kept: bool,
+    tiles: Vec<(Arc<Tile>, Affine, String)>,
 }
 
 /// The document as SVG, and what could not be written as it is. Colours must be sRGB already.
@@ -60,6 +66,9 @@ pub fn write(d: &Document, o: &Options) -> (String, Vec<String>) {
         ids: HashSet::new(),
         level: 1,
         notes: Vec::new(),
+        around: Affine::IDENTITY,
+        kept: false,
+        tiles: Vec::new(),
     };
     // A page that came from an SVG file and still is the same is described the same way.
     let whole = match &d.layers[..] {
@@ -83,6 +92,8 @@ pub fn write(d: &Document, o: &Options) -> (String, Vec<String>) {
             }
         }
         w.about(&p.attrs);
+        let m = p.xform;
+        w.around = Affine::new([m[0], m[3], m[1], m[4], m[2], m[5]].map(|v| v / m[8]));
         a.objects.iter().for_each(|o| w.object(o));
     } else {
         let _ = write!(
@@ -99,13 +110,11 @@ pub fn write(d: &Document, o: &Options) -> (String, Vec<String>) {
     };
     w.notes.sort();
     w.notes.dedup();
-    (
-        format!(
-            "<svg xmlns=\"http://www.w3.org/2000/svg\"{root}>\n{defs}{}</svg>\n",
-            w.out
-        ),
-        w.notes,
-    )
+    let text = format!(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\"{root}>\n{defs}{}</svg>\n",
+        w.out
+    );
+    (super::sealed(text), w.notes)
 }
 
 fn plain(l: &Layer) -> bool {
@@ -373,6 +382,7 @@ impl Writer<'_> {
             let id = self.id(name);
             let mut c = (**c).clone();
             c.xform = (shift * Affine::new(c.xform)).as_coeffs();
+            let around = self.around;
             self.define(|w| {
                 if tag == "clipPath" {
                     // Only shapes may stand in a clip, so transforms and inner clips go to each of them.
@@ -407,9 +417,185 @@ impl Writer<'_> {
                 }
                 w.line(&format!("</{tag}>"));
             });
+            self.around = around;
             let _ = write!(s, " {name}=\"url(#{id})\"");
         }
-        s
+        s + &self.filter(o, shift)
+    }
+
+    /// Effects on pixels as an SVG filter. Lengths are in the element's own units there.
+    fn filter(&mut self, o: &Object, shift: Affine) -> String {
+        let list: Vec<&effects::Effect> = o
+            .effects
+            .iter()
+            .filter(|e| e.on)
+            .filter_map(|e| match &e.what {
+                What::Pixels(e) => Some(e),
+                _ => None,
+            })
+            .collect();
+        if list.is_empty() {
+            return String::new();
+        }
+        let m = self.around * Affine::new(o.xform);
+        let k = m.determinant().abs().sqrt();
+        if k < 1e-9 {
+            return String::new();
+        }
+        let mut lines: Vec<String> = Vec::new();
+        let mut now = "SourceGraphic".to_string();
+        let mut reach = 0.0;
+        for (i, e) in list.iter().enumerate() {
+            use EffectKind::*;
+            let mut e = (*e).clone();
+            e.validate();
+            let v = &e.params;
+            let n = |v: f64| num(v, 4);
+            let (sin, cos) = v[0].to_radians().sin_cos();
+            let (away, size, strength) = match e.kind {
+                GaussianBlur => ((0.0, 0.0), v[0], 100.0),
+                DropShadow | InnerShadow => ((-cos * v[1], sin * v[1]), v[2], v[3]),
+                OuterGlow | InnerGlow => ((0.0, 0.0), v[0], v[1]),
+                ColorOverlay => ((0.0, 0.0), 0.0, v[0]),
+                k => {
+                    self.note(format!(
+                        "The effect \"{}\" needs pixels and was left out; turn the layer into pixels to keep it",
+                        k.label()
+                    ));
+                    continue;
+                }
+            };
+            reach += e.reach() as f64 / k + 1.0;
+            let blur = n(size as f64 / 2.0 / k);
+            let own = format!("e{i}");
+            if e.kind == GaussianBlur {
+                lines.push(format!(
+                    "<feGaussianBlur in=\"{now}\" stdDeviation=\"{blur}\" result=\"{own}\"/>"
+                ));
+                now = own;
+                continue;
+            }
+            // The direction is that of the canvas, however the object lies.
+            let d = m.inverse() * Point::new(away.0 as f64, away.1 as f64) - m.inverse() * Point::ZERO;
+            let c = e.colors[0];
+            lines.push(format!("<feGaussianBlur in=\"{now}\" stdDeviation=\"{blur}\"/>"));
+            lines.push(format!(
+                "<feOffset dx=\"{}\" dy=\"{}\" result=\"{own}a\"/>",
+                n(d.x),
+                n(d.y)
+            ));
+            lines.push(format!(
+                "<feFlood flood-color=\"{}\" flood-opacity=\"{}\"/>",
+                hex([c[0], c[1], c[2], 1.0]),
+                n(strength as f64 / 100.0)
+            ));
+            match e.kind {
+                DropShadow | OuterGlow => {
+                    lines.push(format!(
+                        "<feComposite in2=\"{own}a\" operator=\"in\" result=\"{own}b\"/>"
+                    ));
+                    lines.push(format!(
+                        "<feMerge result=\"{own}\"><feMergeNode in=\"{own}b\"/><feMergeNode in=\"{now}\"/></feMerge>"
+                    ));
+                }
+                InnerShadow | InnerGlow => {
+                    lines.push(format!("<feComposite in2=\"{own}a\" operator=\"out\"/>"));
+                    lines.push(format!(
+                        "<feComposite in2=\"{now}\" operator=\"atop\" result=\"{own}\"/>"
+                    ));
+                }
+                _ => lines.push(format!(
+                    "<feComposite in2=\"{now}\" operator=\"atop\" result=\"{own}\"/>"
+                )),
+            }
+            now = own;
+        }
+        if lines.is_empty() {
+            return String::new();
+        }
+        let mut still = o.clone();
+        still.xform = shift.as_coeffs();
+        let r = geometry::bounds(&still, Affine::IDENTITY).unwrap_or_default();
+        fn wide(o: &Object) -> f64 {
+            let own = o
+                .looks
+                .iter()
+                .filter_map(|l| l.pen())
+                .map(|p| p.width * p.miter.max(1.0));
+            let k = Affine::new(o.xform).determinant().abs().sqrt();
+            own.chain(o.children().iter().map(|c| wide(c))).fold(0.0, f64::max) * k
+        }
+        still.xform = Affine::IDENTITY.as_coeffs();
+        let r = r.inflate(reach + wide(&still), reach + wide(&still));
+        let id = self.id("effect");
+        let head = format!(
+            "<filter id=\"{id}\" filterUnits=\"userSpaceOnUse\" x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" color-interpolation-filters=\"sRGB\">",
+            self.n(r.x0),
+            self.n(r.y0),
+            self.n(r.width()),
+            self.n(r.height())
+        );
+        self.define(|w| {
+            w.line(&head);
+            w.level += 1;
+            lines.iter().for_each(|l| w.line(l));
+            w.level -= 1;
+            w.line("</filter>");
+        });
+        format!(" filter=\"url(#{id})\"")
+    }
+
+    fn tile(&mut self, t: &Arc<Tile>, shift: Affine) -> String {
+        if let Some(k) = self.tiles.iter().find(|k| k.0 == *t && k.1 == shift) {
+            return k.2.clone();
+        }
+        let [w, h] = t.step();
+        // Rows until one lies under the first again.
+        let near = |n: &i32| (t.shift * *n as f64 - (t.shift * *n as f64).round()).abs() < 1e-3;
+        let rows = (1..=12).find(near).unwrap_or_else(|| {
+            self.note("Patterns whose rows never line up again were cut off after twelve rows");
+            12
+        });
+        let high = h * rows as f64;
+        let id = self.id("pattern");
+        let place = match shift * Affine::new(t.xform) {
+            m if m == Affine::IDENTITY => String::new(),
+            m => format!(" patternTransform=\"{}\"", self.matrix(m)),
+        };
+        let (sw, sh) = (num(w, 5), num(high, 5));
+        let around = self.around;
+        self.define(|s| {
+            s.line(&format!(
+                "<pattern id=\"{id}\" patternUnits=\"userSpaceOnUse\" width=\"{sw}\" height=\"{sh}\"{place}>"
+            ));
+            s.level += 1;
+            // Parts reaching over an edge come in on the other side.
+            for row in -1..=rows {
+                for x in -2 - rows..=2 + rows {
+                    let at = Affine::translate(((x as f64 + t.shift * row as f64) * w, row as f64 * h));
+                    for o in &t.parts {
+                        let Some(b) = geometry::bounds(o, at) else { continue };
+                        let edge = o
+                            .looks
+                            .iter()
+                            .filter_map(|l| l.pen())
+                            .map(|p| p.width)
+                            .fold(0.0, f64::max);
+                        let b = b.inflate(edge, edge);
+                        if b.x1 > 1e-9 && b.y1 > 1e-9 && b.x0 < w - 1e-9 && b.y0 < high - 1e-9 {
+                            let mut o = (**o).clone();
+                            o.xform = (at * Affine::new(o.xform)).as_coeffs();
+                            s.object(&o);
+                        }
+                    }
+                }
+            }
+            s.level -= 1;
+            s.line("</pattern>");
+        });
+        self.around = around;
+        self.tiles.push((t.clone(), shift, id.clone()));
+        id
     }
 
     fn outlines(&mut self, o: &Object, m: Affine) {
@@ -429,12 +615,55 @@ impl Writer<'_> {
         self.line(&format!("<path{rule} d=\"{d}\"/>"));
     }
 
+    /// Whether an object has settings that plain SVG elements lose.
+    fn is_live(o: &Object) -> bool {
+        let looks: Vec<&Look> = o.looks.iter().filter(|l| l.on).collect();
+        let fills = looks.iter().filter(|l| l.pen().is_none()).count();
+        o.combine.is_some()
+            || !o.effects.is_empty()
+            || looks.iter().any(|l| {
+                l.pen()
+                    .is_some_and(|p| crate::ink::is_special(p) || p.side != Side::Center && closed(o))
+                    || matches!(&l.paint, Paint::Ramp(r) if r.kind == RampKind::Conic)
+            })
+            || !matches!(o.kind, Kind::Picture(_)) && (fills > 1 || looks.len() - fills > 1)
+    }
     fn object(&mut self, o: &Object) {
-        if o.combine.is_some() {
-            self.note("Live combined shapes became plain paths");
-            let mut p = o.clone();
-            geometry::to_path(&mut p);
-            return self.object(&p);
+        const MOST: usize = 1 << 20;
+        if self.o.editable && !self.kept && Self::is_live(o) {
+            let mut own = o.clone();
+            super::strip(&mut own);
+            let j = serde_json::to_string(&own).unwrap_or_default();
+            if j.len() <= MOST {
+                self.kept = true;
+                self.line(&format!(
+                    "<g data-yarumi-object=\"{}\" data-yarumi-sum=\"{}\">",
+                    escape(&j),
+                    super::NO_SUM
+                ));
+                self.level += 1;
+                self.written(o);
+                self.level -= 1;
+                self.line("</g>");
+                self.kept = false;
+                return;
+            }
+        }
+        self.written(o);
+    }
+    fn written(&mut self, o: &Object) {
+        let live = o.combine.is_some()
+            || crate::live::changes(o)
+            || o.looks
+                .iter()
+                .any(|l| l.on && l.pen().is_some_and(crate::ink::is_special));
+        if live {
+            self.note("Live shapes, effects on outlines, brushes and uneven lines were written as plain paths");
+            let scale = self.around.determinant().abs().sqrt();
+            return match crate::pathfinder::plain(o, crate::pathfinder::Depth::Live, scale) {
+                Ok(p) => self.written(&p),
+                Err(e) => self.note(format!("{}: {e}", if o.name.is_empty() { o.label() } else { &o.name })),
+            };
         }
         let m = Affine::new(o.xform);
         if let Kind::Group(c) = &o.kind {
@@ -451,7 +680,10 @@ impl Writer<'_> {
             self.line(&format!("<{s}>"));
             self.level += 1;
             self.about(&o.attrs);
+            let around = self.around;
+            self.around = around * m;
             c.iter().for_each(|c| self.object(c));
+            self.around = around;
             self.level -= 1;
             return self.line(&format!("</{tag}>"));
         }
@@ -480,8 +712,11 @@ impl Writer<'_> {
         } else {
             format!(" transform=\"{}\"", self.matrix(rest))
         };
+        let around = self.around;
         let cuts = self.cuts(o, shift);
+        self.around = around * rest;
         let paint = self.looks(o, &looks, shift);
+        self.around = around;
         let both = format!("{place}{cuts}{paint}");
         let n = |s: &Self, k: &str, v: f64| {
             if v == 0.0 {
@@ -603,7 +838,7 @@ impl Writer<'_> {
         }
         g.kind = Kind::Group(v);
         g.looks.clear();
-        self.object(&g);
+        self.written(&g);
     }
 
     fn looks(&mut self, o: &Object, looks: &[&Look], shift: Affine) -> String {
@@ -629,6 +864,11 @@ impl Writer<'_> {
                 }
                 Paint::Ramp(r) => {
                     let id = self.ramp(r, shift);
+                    let _ = write!(s, " {name}=\"url(#{id})\"");
+                    l.opacity
+                }
+                Paint::Tile(t) => {
+                    let id = self.tile(t, shift);
                     let _ = write!(s, " {name}=\"url(#{id})\"");
                     l.opacity
                 }

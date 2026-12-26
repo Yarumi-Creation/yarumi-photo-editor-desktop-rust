@@ -5,7 +5,7 @@ use crate::text::{LETTERS, PARAGRAPHS, TextSpec};
 use kurbo::{Affine, Rect, Shape as _};
 use std::sync::Arc;
 use yarumi_document::art::{Kind, Look, Object, ObjectId, Paint};
-use yarumi_document::kit::{Kit, KitId, Style, Swatch, Symbol, TextStyle};
+use yarumi_document::kit::{Kit, KitId, Named, Style, Swatch, Symbol, TextStyle};
 use yarumi_document::{Document, Layer, LayerKind};
 
 type List = Vec<Arc<Object>>;
@@ -82,6 +82,11 @@ pub fn paint(l: &mut Look, s: &Swatch, frame: Rect) {
             r.xform = [frame.width(), 0.0, 0.0, frame.height(), frame.x0, frame.y0];
             Paint::Ramp(r)
         }
+        (Paint::Tile(new), Paint::Tile(old)) => {
+            let mut t = new.clone();
+            Arc::make_mut(&mut t).xform = old.xform;
+            Paint::Tile(t)
+        }
         (p, _) => p.clone(),
     };
     l.swatch = Some(s.id);
@@ -134,6 +139,7 @@ pub fn style_of(o: &Object, id: KitId, name: &str) -> Style {
         looks: o.looks.clone(),
         opacity: o.opacity,
         blend: o.blend,
+        effects: o.effects.clone(),
         frame: [f.x0, f.y0, f.width(), f.height()],
     }
 }
@@ -150,13 +156,14 @@ pub fn dress(o: &mut Object, s: &Style) {
             r.xform = (m * geometry::affine(&r.xform)).as_coeffs();
         }
     }
+    o.effects.clone_from(&s.effects);
     (o.opacity, o.blend, o.style) = (s.opacity, s.blend, Some(s.id));
 }
 pub fn set_style(d: &mut Document, new: Style) {
     let Some(s) = d.kit.styles.iter_mut().find(|s| s.id == new.id) else {
         return;
     };
-    let same = (&s.looks, s.opacity, s.blend) == (&new.looks, new.opacity, new.blend);
+    let same = (&s.looks, &s.effects, s.opacity, s.blend) == (&new.looks, &new.effects, new.opacity, new.blend);
     *s = new.clone();
     if !same {
         everywhere(d, &|o| o.style == Some(new.id), &mut |o| dress(o, &new));
@@ -241,6 +248,7 @@ fn alike(a: &Object, b: &Object) -> bool {
     let more = |o: &Object| (o.name.clone(), o.clip.clone(), o.mask.clone());
     rest(a) == rest(b)
         && a.looks == b.looks
+        && a.effects == b.effects
         && a.attrs == b.attrs
         && match (&a.kind, &b.kind) {
             (Kind::Group(x), Kind::Group(y)) => same(x, y),
@@ -425,7 +433,7 @@ pub fn adopt(kit: &mut Kit, from: &Kit, list: &mut List) {
 }
 /// Everything another document has to offer. Returns how many things are new.
 pub fn import(kit: &mut Kit, from: &Kit) -> usize {
-    let count = |k: &Kit| k.swatches.len() + k.styles.len() + k.symbols.len() + k.texts.len();
+    let count = |k: &Kit| k.swatches.len() + k.styles.len() + k.symbols.len() + k.texts.len() + k.brushes.len();
     let was = count(kit);
     let mut list: List = from.symbols.iter().map(|s| Arc::new(copy_of(s))).collect();
     // Objects that show each style and swatch bring them along.
@@ -447,6 +455,12 @@ pub fn import(kit: &mut Kit, from: &Kit) -> usize {
         list.push(Arc::new(o));
     }
     adopt(kit, from, &mut list);
+    for b in &from.brushes {
+        if !kit.brushes.iter().any(|k| (&k.name, &k.brush) == (&b.name, &b.brush)) {
+            let id = kit.new_id();
+            kit.brushes.push(Named { id, ..b.clone() });
+        }
+    }
     count(kit) - was
 }
 

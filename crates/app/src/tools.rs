@@ -93,6 +93,9 @@ pub const TOOLS: &[Tool] = &[
     t!("grid" "Grid" "U" "M 2 2 L 14 2 L 14 14 L 2 14 Z M 6 2 L 6 14 M 10 2 L 10 14 M 2 6 L 14 6 M 2 10 L 14 10" "Drag; the number of columns and rows stays editable."),
     t!("pen" "Pen" "P" "M 3 13 L 5 6 L 10 3 L 13 6 L 10 11 Z M 3 13 L 7.5 8.5 M 9 2 L 14 7" "Click for corners, drag for curves; click the first point to close, Enter to finish."),
     t!("freehand" "Pencil" "N" "M 2 14 L 3 10.5 L 11.5 2 L 14 4.5 L 5.5 13 Z M 2 5 Q 4 1 6 4 Q 7 6 9 3" "Draw freely; the line becomes a path. End where you began to close it."),
+    t!("ink" "Vector brush" "B" "M 2 14 Q 6 14 6 11 Q 5 9 3.5 10 Q 2.5 11 2 14 M 6 10.5 L 13.5 2 L 14 2.5 L 6.5 11.5 M 9 14 L 11 14 M 10 13 L 10 15" "Draw; the line stays an editable path. The pressure of a pen becomes its width."),
+    t!("width" "Width" "Shift+W" "M 1.5 8 Q 8 1 14.5 8 Q 8 15 1.5 8 M 8 4.6 L 8 11.4" "Pull away from a line to make it wider or thinner there. Double-click a point to remove it."),
+    t!("rub" "Vector eraser" "E" "M 6 13.5 L 2 9.5 L 9 2.5 L 14 7.5 L 8 13.5 Z M 5 6.5 L 10 11.5 M 8 13.5 L 14 13.5" "Rubs parts of the chosen objects away, or of all when nothing is chosen. What it touches becomes plain shapes."),
     t!("builder" "Shape builder" "M" "M 6 2 Q 10 2 10 6 Q 10 10 6 10 Q 2 10 2 6 Q 2 2 6 2 M 10 6 Q 14 6 14 10 Q 14 14 10 14 Q 6 14 6 10 M 7 7 L 9 9" "Choose overlapping objects, then drag across areas to join them. Alt removes them. Shift+click chooses more objects."),
     t!("knife" "Knife" "K" "M 2 14 L 10 6 L 14 2 Q 14.5 6 11 9 L 7 11 M 10 6 L 12 8" "Drag across objects to cut them; Shift cuts straight. With nothing chosen it cuts everything on its way."),
     t!("scissors" "Scissors" "K" "M 5 5 L 14 13 M 5 11 L 14 3 M 4 2 Q 6 2 6 4 Q 6 6 4 6 Q 2 6 2 4 Q 2 2 4 2 M 4 10 Q 6 10 6 12 Q 6 14 4 14 Q 2 14 2 12 Q 2 10 4 10" "Click an outline to cut it there."),
@@ -173,6 +176,9 @@ pub enum Drag {
     Objects(Box<crate::art::Grip>),
     Nodes(Box<crate::nodes::NodeGrip>),
     Sheet(Box<crate::sheets::SheetGrip>),
+    Width(Box<crate::looks::WidthGrip>),
+    /// A line of the vector brush.
+    Ink(Vec<Sample>),
     /// Choosing the objects in an area.
     Area {
         from: P,
@@ -328,6 +334,10 @@ const OPTIONS: &[(&str, f32)] = &[
     ("arc-ends", 2.0),
     ("turns", 4.0),
     ("free-smooth", 2.0),
+    ("ink-size", 12.0),
+    ("ink-press", 1.0),
+    ("ink-profile", 1.0),
+    ("rub-size", 24.0),
     ("columns", 4.0),
     ("rows", 4.0),
 ];
@@ -476,6 +486,8 @@ const VECTOR_TOOLS: &[&str] = &[
     "node",
     "pen",
     "freehand",
+    "ink",
+    "width",
     "line",
     "rect",
     "ellipse",
@@ -488,6 +500,7 @@ const VECTOR_TOOLS: &[&str] = &[
     "builder",
     "knife",
     "scissors",
+    "rub",
     "artboard",
     "eyedropper",
     "measure",
@@ -497,7 +510,8 @@ const VECTOR_TOOLS: &[&str] = &[
     "rotate-view",
 ];
 const VECTOR_ONLY: &[&str] = &[
-    "arrow", "node", "freehand", "builder", "knife", "scissors", "arc", "spiral", "grid", "artboard",
+    "arrow", "node", "freehand", "builder", "knife", "scissors", "arc", "spiral", "grid", "artboard", "ink", "width",
+    "rub",
 ];
 
 /// Whether a tool can be used in a studio.
@@ -654,6 +668,8 @@ pub fn params(a: &App) -> Vec<Param> {
         "panel-cut" => v.push(p::slider("panel-gap", "Gap", t.opt("panel-gap"), 0.0, 200.0, 24.0, 0)),
         "text" => v.push(p::slider("text-size", "Size", t.opt("text-size"), 4.0, 500.0, 64.0, 0)),
         "artboard" => v.push(p::toggle("sheet-with", "Move what lies on it", t.on("sheet-with"))),
+        "ink" => v.extend(a.ink_options()),
+        "rub" => v.push(p::slider("rub-size", "Size", t.opt("rub-size"), 1.0, 300.0, 24.0, 0)),
         "arrow" => v.push(p::tip(
             p::toggle("scale-strokes", "Strokes and corners grow along", t.on("scale-strokes")),
             "Scaling an object also scales the width of its strokes and its corners",
@@ -1030,6 +1046,7 @@ impl App {
         let Some(b) = id.strip_prefix("b-") else {
             match id {
                 "apply" => return self.tool_apply(),
+                "ink-brush" => return self.choose_ink(v),
                 _ if id.starts_with("node-") => return self.path_command(id),
                 "cancel" => return self.tool_cancel_frame(),
                 "look" => {
@@ -1152,6 +1169,7 @@ impl App {
                 "arrow" => self.object_double(p),
                 "node" => self.node_double(p),
                 "gradient" if self.in_vector() => self.ramp_double(p),
+                "width" => self.width_double(p),
                 _ => {}
             },
             ("cancel", _) => {
@@ -1197,7 +1215,9 @@ impl App {
             "artboard" => self.sheet_down(p),
             "node" => self.node_down(p, shift, ctrl),
             "gradient" if vector => self.ramp_down(p),
-            "freehand" | "knife" => self.tool.drag = Drag::Path(vec![p]),
+            "freehand" | "knife" | "rub" => self.tool.drag = Drag::Path(vec![p]),
+            "ink" => self.tool.drag = Drag::Ink(std::mem::take(&mut self.stylus.samples)),
+            "width" => self.width_down(p),
             "scissors" => self.snip(p),
             "builder" => self.build_down(p, shift),
             "text" | "rect" | "ellipse" | "polygon" | "line" | "arc" | "spiral" | "grid" if vector => {
@@ -1371,6 +1391,14 @@ impl App {
             Drag::None if self.tool.id == "builder" => drop(self.find_regions()),
             Drag::None => {}
             Drag::Nodes(_) => self.node_drag(p, shift, alt),
+            Drag::Width(_) => self.width_drag(p),
+            Drag::Ink(v) => {
+                for s in std::mem::take(&mut self.stylus.samples) {
+                    if v.last().is_none_or(|l| (l.x - s.x).hypot(l.y - s.y) > 0.3) {
+                        v.push(s);
+                    }
+                }
+            }
             Drag::Objects(_) => self.object_drag(p, shift, alt),
             Drag::Sheet(_) => self.sheet_drag(p, shift, alt),
             Drag::Area { to, .. } => *to = p,
@@ -1532,6 +1560,8 @@ impl App {
             Drag::Objects(g) => self.object_drop(&g),
             Drag::Sheet(g) => self.sheet_drop(&g),
             Drag::Nodes(g) => self.node_drop(&g),
+            Drag::Width(g) => self.width_drop(&g),
+            Drag::Ink(v) => self.draw_ink(&v),
             Drag::Area { from, to } => {
                 if dist(from, to) < self.reach(3.0) {
                     // A click beside everything; dragging would have chosen points.
@@ -1583,6 +1613,7 @@ impl App {
             Drag::Path(v) => match self.tool.id.as_str() {
                 "freehand" => self.draw_free(&v),
                 "knife" => self.cut_with(&v, shift),
+                "rub" => self.rub_out(&v),
                 "builder" => self.build(&v, alt),
                 "quick-select" => {
                     let Some(pic) = self.source_picture() else { return };
@@ -3166,6 +3197,11 @@ impl App {
                 v.iter().step_by(4).for_each(|p| circle(&mut o, at(*p), r));
             }
             Drag::Path(_) if id == "builder" => {}
+            Drag::Ink(v) => path(
+                &mut o,
+                &v.iter().map(|s| (s.x as f64, s.y as f64)).collect::<Vec<_>>(),
+                false,
+            ),
             Drag::Path(v) => path(&mut o, v, false),
             _ => {}
         }

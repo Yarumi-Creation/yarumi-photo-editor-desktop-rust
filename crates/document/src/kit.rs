@@ -2,7 +2,7 @@
 //! number and keep a copy of what they look like, so drawing them needs nothing from here.
 
 use crate::BlendMode;
-use crate::art::{Kind, Look, Object, Paint};
+use crate::art::{Brush, Effect, Kind, Look, Object, Paint, Pen};
 use crate::transform::Mat3;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -17,6 +17,8 @@ pub struct Kit {
     pub symbols: Vec<Symbol>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub texts: Vec<TextStyle>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub brushes: Vec<Named>,
     pub next_id: KitId,
 }
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -29,6 +31,13 @@ pub struct Swatch {
     /// Of a gradient only the colours count; every object places it for itself.
     pub paint: Paint,
 }
+/// A brush to be used again. Lines keep a copy of it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Named {
+    pub id: KitId,
+    pub name: String,
+    pub brush: Arc<Brush>,
+}
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Style {
     pub id: KitId,
@@ -36,6 +45,8 @@ pub struct Style {
     pub looks: Vec<Look>,
     pub opacity: f32,
     pub blend: BlendMode,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub effects: Vec<Effect>,
     /// The box its gradients were made for: x, y, width, height.
     pub frame: [f64; 4],
 }
@@ -62,7 +73,11 @@ pub struct Symbol {
 
 impl Kit {
     pub fn is_empty(&self) -> bool {
-        self.swatches.is_empty() && self.styles.is_empty() && self.symbols.is_empty() && self.texts.is_empty()
+        self.swatches.is_empty()
+            && self.styles.is_empty()
+            && self.symbols.is_empty()
+            && self.texts.is_empty()
+            && self.brushes.is_empty()
     }
     pub fn new_id(&mut self) -> KitId {
         self.next_id += 1;
@@ -91,7 +106,15 @@ impl Kit {
             }
         }
         for s in &mut self.styles {
-            s.looks = one(std::mem::take(&mut s.looks));
+            let mut o = Object::new(Kind::Group(Vec::new()));
+            (o.looks, o.effects) = (std::mem::take(&mut s.looks), std::mem::take(&mut s.effects));
+            o.recolor(f);
+            (s.looks, s.effects) = (o.looks, o.effects);
+        }
+        for b in &mut self.brushes {
+            for o in &mut Arc::make_mut(&mut b.brush).parts {
+                Arc::make_mut(o).recolor(f);
+            }
         }
         for o in self.symbols.iter_mut().flat_map(|s| &mut s.parts) {
             Arc::make_mut(o).recolor(f);
@@ -102,14 +125,24 @@ impl Kit {
         let paint = |p: &Paint| Look::fill(p.clone()).is_sound();
         self.swatches.retain(|s| paint(&s.paint));
         self.styles.retain(|s| {
-            s.looks.iter().all(Look::is_sound) && s.opacity.is_finite() && s.frame.iter().all(|v| v.is_finite())
+            let mut o = Object::new(Kind::Group(Vec::new()));
+            (o.looks, o.effects) = (s.looks.clone(), s.effects.clone());
+            o.is_sound() && s.opacity.is_finite() && s.frame.iter().all(|v| v.is_finite())
         });
         self.symbols.retain(|s| s.parts.iter().all(|o| o.is_sound()));
+        self.brushes.retain(|b| {
+            let pen = Pen {
+                brush: Some(b.brush.clone()),
+                ..Default::default()
+            };
+            Look::stroke(Paint::Flat([0.0; 4]), pen).is_sound()
+        });
         let ids = self.swatches.iter().map(|s| s.id);
         let ids = ids
             .chain(self.styles.iter().map(|s| s.id))
             .chain(self.symbols.iter().map(|s| s.id))
-            .chain(self.texts.iter().map(|s| s.id));
+            .chain(self.texts.iter().map(|s| s.id))
+            .chain(self.brushes.iter().map(|s| s.id));
         self.next_id = self.next_id.max(ids.max().unwrap_or(0)).min(1 << 52);
     }
 }

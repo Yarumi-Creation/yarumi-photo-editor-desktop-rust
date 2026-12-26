@@ -8,7 +8,8 @@ use kurbo::BezPath;
 use rayon::prelude::*;
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
-use yarumi_document::art::{Affine, Art, Kind, Look, Object, ObjectId, Paint, Pen, Place, Side};
+use yarumi_document::art::{Affine, Art, Kind, Look, Object, ObjectId, Paint, Pen, Place, Side, Tile as Pattern, What};
+use yarumi_document::effects;
 use yarumi_document::layer::{Drawn, Source};
 use yarumi_document::tile::{Pixels, Tile};
 use yarumi_document::transform::Mat3;
@@ -42,7 +43,10 @@ enum Body {
         step: i32,
         frame: Lines,
     },
+    /// Drawn already, for effects that need all pixels at once.
+    Done(TileMap),
 }
+#[derive(Clone)]
 struct Part {
     lines: Lines,
     evenodd: bool,
@@ -51,11 +55,15 @@ struct Part {
     ink: Ink,
     opacity: f32,
 }
+#[derive(Clone)]
 enum Ink {
     Flat(Rgba),
     /// With the way from pixels to the gradient's own space.
     Ramp(yarumi_document::art::Ramp, Mat3),
+    /// One copy of a pattern, the way from pixels to its pixels, how far each row is moved, and samples per side.
+    Tile(Arc<Raster>, Mat3, i32, i32),
 }
+#[derive(Clone)]
 struct Lines {
     edges: Vec<[f32; 4]>,
     area: Rect,
@@ -102,7 +110,7 @@ fn scale_of(m: &Mat3) -> f64 {
     (a[0] * a[4] - a[1] * a[3]).abs().sqrt()
 }
 
-fn part(o: &Object, l: &Look, p: &BezPath, m: &Mat3) -> Option<Part> {
+fn part(o: &Object, l: &Look, p: &BezPath, m: &Mat3, tile: &dyn Fn(&Pattern, &Mat3) -> Option<Ink>) -> Option<Part> {
     let closed = p.elements().iter().any(|e| matches!(e, kurbo::PathEl::ClosePath));
     let mut limit = None;
     let (lines, evenodd) = match &l.place {
@@ -138,6 +146,7 @@ fn part(o: &Object, l: &Look, p: &BezPath, m: &Mat3) -> Option<Part> {
             // A gradient without extent shows its last colour.
             None => Ink::Flat(r.stops.last()?.color),
         },
+        Paint::Tile(t) => tile(t, m)?,
     };
     Some(Part {
         lines,
@@ -165,8 +174,131 @@ pub fn decode(data: &[u8]) -> Option<Raster> {
 
 struct Maker<'a> {
     tint: Tint<'a>,
+    clip: Rect,
+    depth: Depth,
 }
+/// One copy of a pattern at most this large, in pixels per side.
+const MOST_TILE: f64 = 2048.0;
+type Cell = (Arc<Pattern>, [u32; 2], Arc<Raster>);
+/// The last patterns drawn: moving what they fill does not change them.
+static CELLS: std::sync::Mutex<Vec<Cell>> = std::sync::Mutex::new(Vec::new());
+
 impl Maker<'_> {
+    fn tile(&self, t: &Pattern, m: &Mat3) -> Option<Ink> {
+        let place = m.then_after(&mat(&t.xform));
+        let step = t.step();
+        let a = &place.0;
+        // As many pixels as it has on the canvas, twice as many unless they fall together with the canvas's own.
+        let (kx, ky) = (a[0].hypot(a[3]), a[1].hypot(a[4]));
+        let whole = |v: f64| (v - v.round()).abs() < 1e-3 && v >= 1.0;
+        let fits = a[1] == 0.0 && a[3] == 0.0 && whole(step[0] * kx) && whole(step[1] * ky);
+        let k = if fits { 1.0 } else { 2.0 };
+        let size = [step[0] * kx, step[1] * ky].map(|v| (v * k).round().clamp(1.0, MOST_TILE) as u32);
+        let scale = [size[0] as f64 / step[0], size[1] as f64 / step[1]];
+        let shift = (t.shift * size[0] as f64).round() as i32;
+        let back = Mat3::scale(scale[0], scale[1]).then_after(&place.inverse()?);
+        let samples = (scale_of(&back).ceil() as i32).clamp(1, 8);
+        let lock = || CELLS.lock().unwrap_or_else(|e| e.into_inner());
+        let known = lock()
+            .iter()
+            .find(|c| {
+                c.1 == size && (c.0.w, c.0.h, c.0.gap, c.0.shift) == (t.w, t.h, t.gap, t.shift) && c.0.parts == t.parts
+            })
+            .map(|c| c.2.clone());
+        let raster = known.unwrap_or_else(|| {
+            let area = Rect::new(0, 0, size[0] as i32, size[1] as i32);
+            let own = Maker { clip: area, ..*self };
+            // Parts that reach over an edge come in again on the other side.
+            let mut nodes = Vec::new();
+            for y in -1..=1 {
+                for x in -1..=1 {
+                    let at = Mat3([
+                        scale[0],
+                        0.0,
+                        (x * area.width() + y * shift) as f64,
+                        0.0,
+                        scale[1],
+                        (y * area.height()) as f64,
+                        0.0,
+                        0.0,
+                        1.0,
+                    ]);
+                    nodes.extend(own.list(&t.parts, &at, &[], false));
+                    if shift != 0 && y != 0 {
+                        // A row far to one side leaves room on the other.
+                        let far = if y * shift > 0 { -2 } else { 2 };
+                        let mut more = at;
+                        more.0[2] = (far * area.width() + y * shift) as f64;
+                        if x == 0 {
+                            nodes.extend(own.list(&t.parts, &more, &[], false));
+                        }
+                    }
+                }
+            }
+            let r = Arc::new(sheet(&nodes, area, self.depth == Depth::F32));
+            let mut c = lock();
+            c.insert(0, (Arc::new(t.clone()), size, r.clone()));
+            c.truncate(24);
+            r
+        });
+        Some(Ink::Tile(raster, back, shift, samples))
+    }
+    /// The parts one look is drawn with.
+    fn parts(&self, o: &Object, l: &Look, p: &BezPath, m: &Mat3) -> Vec<Part> {
+        let tile = |t: &Pattern, m: &Mat3| self.tile(t, m);
+        match l.pen() {
+            Some(pen) if pen.brush.is_some() => {
+                let width = if pen.fixed {
+                    pen.width / scale_of(m).max(1e-9)
+                } else {
+                    pen.width
+                };
+                crate::ink::filled(l, p, pen, width)
+                    .iter()
+                    .filter_map(|(p, l)| part(o, l, p, m, &tile))
+                    .collect()
+            }
+            _ => part(o, l, p, m, &tile).into_iter().collect(),
+        }
+    }
+    /// Draw a finished node and run the filters over all of it.
+    fn filter(&self, n: &mut Node) {
+        let mut list: Vec<effects::Effect> = Vec::new();
+        for e in n.of.effects.iter().filter(|e| e.on) {
+            if let What::Pixels(e) = &e.what {
+                let mut e = e.clone();
+                e.enabled = true;
+                e.validate();
+                list.push(e);
+            }
+        }
+        if list.is_empty() || n.area.is_empty() {
+            return;
+        }
+        // What lies outside the clip can still throw its shadow into it.
+        let reach: i32 = list.iter().map(effects::Effect::reach).sum();
+        let area = n.area.intersect(&self.clip.grow(reach));
+        if area.is_empty() {
+            n.area = area;
+            return;
+        }
+        let hdr = self.depth == Depth::F32;
+        let whole = Node {
+            of: n.of.clone(),
+            m: n.m,
+            area: n.area,
+            body: std::mem::replace(&mut n.body, Body::Parts(Vec::new())),
+            clip: None,
+            mask: None,
+        };
+        let r = sheet_of(area, |px, x0, y0, pen| paint(&whole, px, 1.0, x0, y0, pen, hdr));
+        let map = TileMap::generate(self.depth, area, |x, y| {
+            yarumi_document::composite::unpremultiply(r.data[((y - area.y0) * area.width() + x - area.x0) as usize])
+        });
+        let done = effects::render(&map, &list, self.clip.grow(reach), self.depth);
+        n.area = done.bounds();
+        n.body = Body::Done(done);
+    }
     /// `solid` objects count by their outlines alone, as clips.
     fn make(&self, o: &Arc<Object>, around: &Mat3, old: Option<&Arc<Node>>, solid: bool) -> Arc<Node> {
         let m = around.then_after(&mat(&o.xform));
@@ -181,7 +313,13 @@ impl Maker<'_> {
                     Some(Body::Group(v)) => &v[..],
                     _ => &[],
                 };
-                let v = self.list(c, &m, before, solid);
+                let v: Vec<_> = match &geometry::copies(o)[..] {
+                    [one] if *one == kurbo::Affine::IDENTITY => self.list(c, &m, before, solid),
+                    many => many
+                        .iter()
+                        .flat_map(|k| self.list(c, &m.then_after(&mat(&k.as_coeffs())), &[], solid))
+                        .collect(),
+                };
                 area = v.iter().fold(none, |a, n| a.union(&n.area));
                 Body::Group(v)
             }
@@ -230,7 +368,7 @@ impl Maker<'_> {
                 let v: Vec<Part> = looks
                     .iter()
                     .filter(|l| l.on && l.opacity > 0.0)
-                    .filter_map(|l| part(o, l, &p, &m))
+                    .flat_map(|l| self.parts(o, l, &p, &m))
                     .collect();
                 area = v.iter().fold(none, |a, p| a.union(&p.lines.area));
                 Body::Parts(v)
@@ -244,20 +382,24 @@ impl Maker<'_> {
             .mask
             .as_ref()
             .map(|c| self.make(c, &m, old.and_then(|n| n.mask.as_ref()), false));
-        for n in clip.iter().chain(&mask) {
-            area = area.intersect(&n.area);
-        }
         if !o.visible || o.opacity <= 0.0 {
             area = none;
         }
-        Arc::new(Node {
+        let mut n = Node {
             of: o.clone(),
             m,
             area,
             body,
             clip,
             mask,
-        })
+        };
+        if !solid {
+            self.filter(&mut n);
+        }
+        for c in n.clip.iter().chain(&n.mask) {
+            n.area = n.area.intersect(&c.area);
+        }
+        Arc::new(n)
     }
     fn list(&self, new: &[Arc<Object>], m: &Mat3, old: &[Arc<Node>], solid: bool) -> Vec<Arc<Node>> {
         let by: HashMap<ObjectId, &Arc<Node>> = old.iter().map(|n| (n.of.id, n)).collect();
@@ -282,6 +424,8 @@ fn changed(a: &[Arc<Node>], b: &[Arc<Node>], out: &mut Vec<Rect>) {
         if let (Body::Group(p), Body::Group(q)) = (&x.body, &y.body)
             && x.m == y.m
             && (x.of.visible, x.of.opacity, x.of.blend) == (y.of.visible, y.of.opacity, y.of.blend)
+            && x.of.effects.is_empty()
+            && y.of.effects.is_empty()
             && x.of.clip == y.of.clip
             && x.of.mask == y.of.mask
         {
@@ -432,6 +576,77 @@ struct Sheets {
     cover: Cover,
     limit: Cover,
 }
+impl Sheets {
+    fn new() -> Self {
+        Self {
+            cover: Cover::new(),
+            limit: Cover::new(),
+        }
+    }
+}
+
+/// Draw something tile by tile into one premultiplied picture of an area.
+fn sheet_of(area: Rect, f: impl Fn(&mut [Rgba], i32, i32, &mut Sheets) + Sync) -> Raster {
+    let t = TILE as i32;
+    let mut out = Raster::new(area.width() as u32, area.height() as u32);
+    let done: Vec<_> = area
+        .tiles()
+        .collect::<Vec<_>>()
+        .into_par_iter()
+        .map_init(Sheets::new, |pen, c| {
+            let mut px = vec![[0.0f32; 4]; TILE * TILE];
+            f(&mut px, c.0 * t, c.1 * t, pen);
+            (c, px)
+        })
+        .collect();
+    for (c, px) in done {
+        let (x0, y0) = (c.0 * t, c.1 * t);
+        let r = area.intersect(&Rect::new(x0, y0, x0 + t, y0 + t));
+        for y in r.y0..r.y1 {
+            let from = ((y - y0) * t + r.x0 - x0) as usize;
+            let to = ((y - area.y0) * area.width() + r.x0 - area.x0) as usize;
+            let n = r.width() as usize;
+            out.data[to..to + n].copy_from_slice(&px[from..from + n]);
+        }
+    }
+    out
+}
+fn sheet(nodes: &[Arc<Node>], area: Rect, hdr: bool) -> Raster {
+    sheet_of(area, |px, x0, y0, pen| {
+        nodes.iter().for_each(|n| draw(n, px, x0, y0, pen, hdr))
+    })
+}
+/// A straight colour out of a pattern that repeats without end.
+fn tiled(r: &Raster, shift: i32, samples: i32, back: &Mat3, x: i32, y: i32) -> Rgba {
+    let (w, h) = (r.width as i32, r.height as i32);
+    let mut c = [0.0f32; 4];
+    for i in 0..samples * samples {
+        let sub = |v: i32| (v as f64 + 0.5) / samples as f64;
+        let q = back.apply(x as f64 + sub(i % samples), y as f64 + sub(i / samples));
+        let (fx, fy) = (q.0 - 0.5, q.1 - 0.5);
+        // Sampling exactly on a pixel must not take a trace of its neighbour.
+        let snap = |v: f64| if (v - v.round()).abs() < 1e-6 { v.round() } else { v };
+        let (fx, fy) = (snap(fx), snap(fy));
+        let (kx, ky) = ((fx - fx.floor()) as f32, (fy - fy.floor()) as f32);
+        for (dx, dy, k) in [
+            (0, 0, (1.0 - kx) * (1.0 - ky)),
+            (1, 0, kx * (1.0 - ky)),
+            (0, 1, (1.0 - kx) * ky),
+            (1, 1, kx * ky),
+        ] {
+            if k <= 0.0 {
+                continue;
+            }
+            let (px, py) = (fx.floor() as i64 + dx, fy.floor() as i64 + dy);
+            let row = py.div_euclid(h as i64);
+            let px = (px - row * shift as i64).rem_euclid(w as i64);
+            let s = r.data[(py.rem_euclid(h as i64) * w as i64 + px) as usize];
+            (0..4).for_each(|n| c[n] += s[n] * k);
+        }
+    }
+    let n = (samples * samples) as f32;
+    yarumi_document::composite::unpremultiply(c.map(|v| v / n))
+}
 
 /// Mix one tile-sized sheet onto another.
 fn lay(to: &mut [Rgba], from: &[Rgba], opacity: f32, mode: BlendMode, hdr: bool) {
@@ -447,7 +662,7 @@ fn draw(n: &Node, out: &mut [Rgba], x0: i32, y0: i32, pen: &mut Sheets, hdr: boo
         return;
     }
     let o = &n.of;
-    let several = !matches!(&n.body, Body::Parts(p) if p.len() == 1);
+    let several = !matches!(&n.body, Body::Parts(p) if p.len() == 1) && !matches!(n.body, Body::Done(_));
     let alone = n.clip.is_some() || n.mask.is_some() || o.blend != BlendMode::Normal || (o.opacity < 1.0 && several);
     if !alone {
         return paint(n, out, o.opacity, x0, y0, pen, hdr);
@@ -475,6 +690,23 @@ fn draw(n: &Node, out: &mut [Rgba], x0: i32, y0: i32, pen: &mut Sheets, hdr: boo
 fn paint(n: &Node, out: &mut [Rgba], opacity: f32, x0: i32, y0: i32, pen: &mut Sheets, hdr: bool) {
     match &n.body {
         Body::Group(c) => c.iter().for_each(|n| draw(n, out, x0, y0, pen, hdr)),
+        Body::Done(t) => {
+            let at = (x0.div_euclid(TILE as i32), y0.div_euclid(TILE as i32));
+            let Some(t) = t.tiles.get(&at) else { return };
+            for (i, o) in out.iter_mut().enumerate() {
+                let s = t.pixels.get(i);
+                let a = s[3] * opacity;
+                if a > 0.0 {
+                    let k = 1.0 - a;
+                    *o = [
+                        s[0] * a + o[0] * k,
+                        s[1] * a + o[1] * k,
+                        s[2] * a + o[2] * k,
+                        a + o[3] * k,
+                    ];
+                }
+            }
+        }
         Body::Parts(parts) => {
             for p in parts {
                 if !pen.cover.fill(&p.lines, p.evenodd, x0, y0) {
@@ -504,6 +736,7 @@ fn paint(n: &Node, out: &mut [Rgba], opacity: f32, x0: i32, y0: i32, pen: &mut S
                                 let q = back.apply((x0 + x as i32) as f64 + 0.5, (y0 + y as i32) as f64 + 0.5);
                                 r.eval(q.0, q.1)
                             }
+                            Ink::Tile(r, back, shift, n) => tiled(r, *shift, *n, back, x0 + x as i32, y0 + y as i32),
                         };
                         let a = a * s[3] * p.opacity * opacity;
                         let o = &mut out[y * TILE + x];
@@ -572,7 +805,7 @@ pub fn render(source: &Source, art: &Art, tiles: &TileMap, clip: Rect, depth: De
         .and_then(|d| d.downcast::<Scene>().ok())
         .filter(|s| s.depth == depth && s.clip == clip && s.xform == source.xform);
     let before = old.as_ref().map_or(&[][..], |s| &s.nodes[..]);
-    let nodes = Maker { tint }.list(&art.objects, &source.xform, before, false);
+    let nodes = Maker { tint, clip, depth }.list(&art.objects, &source.xform, before, false);
     let mut areas = Vec::new();
     changed(before, &nodes, &mut areas);
     let dirty: BTreeSet<_> = areas.iter().flat_map(|a| a.intersect(&clip).tiles()).collect();
@@ -580,15 +813,7 @@ pub fn render(source: &Source, art: &Art, tiles: &TileMap, clip: Rect, depth: De
     let new: Vec<_> = dirty
         .into_par_iter()
         .map_init(
-            || {
-                (
-                    Sheets {
-                        cover: Cover::new(),
-                        limit: Cover::new(),
-                    },
-                    vec![[0.0f32; 4]; TILE * TILE],
-                )
-            },
+            || (Sheets::new(), vec![[0.0f32; 4]; TILE * TILE]),
             |(pen, px), c| {
                 let (x0, y0) = (c.0 * TILE as i32, c.1 * TILE as i32);
                 px.fill([0.0; 4]);
@@ -808,5 +1033,105 @@ mod tests {
             assert!(kept.count() > 0 || i > 1, "step {i} drew everything");
             t = new;
         }
+    }
+
+    #[test]
+    fn patterns_repeat_exactly() {
+        use yarumi_document::art::Tile as Pattern;
+        // Red left half, 10 × 10, over a square at an odd place.
+        let mut half = sq(0.0, 0.0, 10.0, RED);
+        half.kind = Kind::Shape(Figure::Rect {
+            w: 5.0,
+            h: 10.0,
+            corners: Default::default(),
+        });
+        let mut o = sq(103.0, 7.0, 300.0, BLUE);
+        let mut p = Pattern {
+            w: 10.0,
+            h: 10.0,
+            gap: [0.0; 2],
+            shift: 0.0,
+            parts: vec![Arc::new(half)],
+            xform: yarumi_document::art::STILL,
+        };
+        let draw = |o: &mut Object, p: &Pattern| {
+            o.looks[0].paint = Paint::Tile(Arc::new(p.clone()));
+            let mut a = Art::default();
+            a.add(o.clone(), None);
+            show(&a)
+        };
+        let t = draw(&mut o, &p);
+        assert_eq!(
+            (t.get(103, 8), t.get(107, 8), t.get(108, 8)[3], t.get(273, 200)),
+            (RED, RED, 0.0, RED)
+        );
+        assert_eq!(total(&t), 45000.0);
+        // Every other row half a step to the right, and room between.
+        p.shift = 0.5;
+        let t = draw(&mut o, &p);
+        assert_eq!((t.get(103, 8), t.get(103, 18)[3], t.get(108, 18)), (RED, 0.0, RED));
+        assert_eq!(total(&t), 45000.0);
+        (p.shift, p.gap) = (0.0, [10.0, 10.0]);
+        assert_eq!(total(&draw(&mut o, &p)), 300.0 / 20.0 * 300.0 / 20.0 * 50.0);
+        // A part over the edge comes in on the other side.
+        p.gap = [0.0; 2];
+        Arc::make_mut(&mut p.parts[0]).xform[4] = 8.0;
+        let t = draw(&mut o, &p);
+        assert_eq!((t.get(103, 8), t.get(106, 8)[3], t.get(111, 8)), (RED, 0.0, RED));
+        // Turned it still covers half.
+        p.xform = [0.8, 0.6, -0.6, 0.8, 3.0, 4.0];
+        assert!((total(&draw(&mut o, &p)) - 45000.0).abs() < 400.0);
+    }
+
+    #[test]
+    fn effects_reach_beyond_and_change_with_the_object() {
+        use yarumi_document::art::Effect;
+        use yarumi_document::effects::{Effect as Fx, EffectKind};
+        let mut fx = Fx::new(EffectKind::DropShadow);
+        fx.params = vec![180.0, 40.0, 0.0, 100.0];
+        fx.colors[0] = [0.0, 0.0, 1.0];
+        let mut o = sq(200.0, 200.0, 100.0, RED);
+        o.effects.push(Effect {
+            on: true,
+            what: What::Pixels(fx),
+        });
+        let mut a = Art::default();
+        let id = a.add(o, None);
+        a.add(sq(10.0, 10.0, 20.0, BLUE), None);
+        let mut s = source(Mat3::IDENTITY);
+        let (t, d) = render(&s, &a, &TileMap::default(), CLIP, Depth::F32, &|_| {});
+        // Light from the left, so the shadow lies to the right.
+        assert_eq!((t.get(250, 250), t.get(330, 250), t.get(190, 250)[3]), (RED, BLUE, 0.0));
+        s.drawn = d;
+        a.get_mut(id).unwrap().xform[4] = 100.0;
+        let (new, _) = render(&s, &a, &t, CLIP, Depth::F32, &|_| {});
+        let whole = render(
+            &source(Mat3::IDENTITY),
+            &a,
+            &TileMap::default(),
+            CLIP,
+            Depth::F32,
+            &|_| {},
+        )
+        .0;
+        assert_eq!(new.to_raster(CLIP).data, whole.to_raster(CLIP).data);
+        // A clip cuts the shadow too.
+        a.get_mut(id).unwrap().clip = Some(Arc::new(sq(0.0, 0.0, 120.0, RED)));
+        assert_eq!(show(&a).get(230, 250)[3], 0.0);
+        // A repeated group.
+        let g = a.group(&[id]).unwrap();
+        let x = a.get_mut(g).unwrap();
+        x.effects.push(Effect {
+            on: true,
+            what: What::Repeat {
+                x: 0.0,
+                y: 150.0,
+                angle: 0.0,
+                scale: 1.0,
+                copies: 2,
+            },
+        });
+        let t = show(&a);
+        assert_eq!((t.get(150, 250), t.get(150, 400), t.get(150, 550)), (RED, RED, RED));
     }
 }

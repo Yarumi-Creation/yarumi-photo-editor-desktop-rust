@@ -591,6 +591,7 @@ impl App {
             "thumbs" => self.lib_thumbs(),
             "transform" => self.preview_transform(),
             "mesh" => self.preview_bend(),
+            "trace" => self.preview_trace(),
             "strokes" | "pages" | "seamless" | "lapse" => self.dirty.panels = true,
             _ => self.refresh_sources(),
         }

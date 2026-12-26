@@ -17,7 +17,7 @@ use yarumi_vector::kurbo::Affine;
 #[derive(Default)]
 pub struct Assets {
     find: String,
-    swatch: Option<KitId>,
+    pub swatch: Option<KitId>,
     style: Option<KitId>,
     text: Option<KitId>,
     symbol: Option<KitId>,
@@ -30,6 +30,7 @@ fn sample(p: &Paint) -> [f32; 3] {
     let c = match p {
         Paint::Flat(c) => *c,
         Paint::Ramp(r) => r.color(0.5),
+        Paint::Tile(t) => crate::looks::sample(t),
     };
     [c[0], c[1], c[2]]
 }
@@ -124,6 +125,7 @@ impl App {
                 match &w.paint {
                     Paint::Flat(_) => v.push(p::color("w-color", "Colour", self.doc_to_screen(sample(&w.paint)))),
                     Paint::Ramp(r) => v.push(p::note(&format!("Gradient with {} colours", r.stops.len()))),
+                    Paint::Tile(_) => v.push(p::button("w-parts", "Put the pattern on the canvas")),
                 }
                 let n = count(doc, &|o| o.looks.iter().any(|l| l.swatch == Some(w.id)));
                 v.push(p::note(&format!("{n} objects follow this swatch.")));
@@ -137,6 +139,10 @@ impl App {
             ));
             v.push(p::button("w-add", "Add the current colour"));
             v.push(p::button("w-add-object", "Add the paints of the chosen objects"));
+            v.push(p::tip(
+                p::button("w-pattern", "New pattern from the chosen objects"),
+                "An empty rectangle below the others sets what repeats",
+            ));
             v.push(p::button("w-palette", "Add the document's palette"));
             v.push(p::button("w-load", "Add a palette file…"));
             if !kit.swatches.is_empty() {
@@ -157,6 +163,11 @@ impl App {
                 v.push(p::button("t-delete", "Delete the style"));
             }
             v.push(p::button("t-add", "New style from the chosen object"));
+        }
+
+        v.push(p::header("fold-brushes", "Brushes", open("brushes")));
+        if open("brushes") {
+            self.brush_assets(kit, &wanted, &mut v);
         }
 
         v.push(p::header("fold-texts", "Text styles", open("texts")));
@@ -330,6 +341,9 @@ impl App {
             }
             return;
         }
+        if id.starts_with("b-") || id.starts_with("brush:") {
+            return self.brush_asset(id, text);
+        }
         if id.starts_with("x-") {
             return self.text_style_param(id, text.trim(), &kit);
         }
@@ -386,6 +400,12 @@ impl App {
                 self.add_swatches("", vec![(name, Paint::Flat([c[0], c[1], c[2], 1.0]))]);
             }
             ("w-add-object", ..) => self.add_object_paints(),
+            ("w-pattern", ..) => self.new_pattern(),
+            ("w-parts", Some(w), ..) => {
+                if let Paint::Tile(t) = &w.paint {
+                    self.show_pattern(t);
+                }
+            }
             ("w-palette", ..) => match self.d().and_then(|d| d.doc().palette.clone()) {
                 Some(p) => self.add_palette(&p),
                 None => self.say("This document has no palette; the Colour tab makes one, also from harmonies"),
@@ -592,6 +612,7 @@ impl App {
                         let name = match &l.paint {
                             Paint::Flat(_) => screen(self, sample(&l.paint)),
                             Paint::Ramp(_) => format!("Gradient {}", paints.len() + 1),
+                            Paint::Tile(_) => format!("Pattern {}", paints.len() + 1),
                         };
                         paints.push((name, l.paint.clone()));
                     }
@@ -763,7 +784,7 @@ impl App {
                     a.edit_doc("Take assets", |d| n = kit::import(&mut d.kit, &k));
                     a.say(&match n {
                         0 => "There is nothing new in that project".to_string(),
-                        n => format!("Took over {n} swatches, styles and symbols"),
+                        n => format!("Took over {n} swatches, styles, brushes and symbols"),
                     });
                 },
             );

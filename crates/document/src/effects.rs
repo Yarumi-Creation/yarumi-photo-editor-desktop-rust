@@ -210,7 +210,7 @@ impl Effect {
         }
     }
     /// How far the result can reach outside the layer's pixels.
-    fn reach(&self) -> i32 {
+    pub fn reach(&self) -> i32 {
         use EffectKind::*;
         let v = &self.params;
         (match self.kind {

@@ -1,6 +1,7 @@
 //! SVG files read as drawings must look like what an independent renderer (`resvg`) makes of them, before and after
 //! being written again, and must not lose what makes them editable.
 
+use std::sync::Arc;
 use yarumi_document::art::{Art, Figure, Kind, Object};
 use yarumi_document::{Depth, LayerKind, Raster, Rect, TileMap};
 use yarumi_vector::svg::{self, Drawing, Level, Options};
@@ -145,7 +146,7 @@ fn our_own_figures_come_back_with_their_numbers() {
     let b = svg::read(text.as_bytes()).unwrap();
     assert_eq!(find(&b.art, "arc").kind, Kind::Shape(arc));
     let g = find(&b.art, "star");
-    assert_eq!(g.children()[0].kind, Kind::Shape(star));
+    assert_eq!((&g.kind, g.looks.len()), (&Kind::Shape(star), 2));
     let mut first = b;
     first.art = a;
     first.xform = m;
@@ -169,7 +170,7 @@ fn hostile_files_are_harmless_and_reported() {
         "Left out: a copy that contains itself",
         "foreignObject",
         "animation",
-        "filters such as",
+        "filters other than",
     ] {
         assert!(text.contains(part), "{part} missing in\n{text}");
     }
@@ -313,4 +314,117 @@ fn styled_letters_reach_other_programs() {
     save("formula", &want, &got);
     let (mean, _) = differ(&want, &got);
     assert!(mean < 0.03, "{mean}");
+}
+
+/// Live settings come back while the file is unchanged; what other programs show looks like it does here.
+#[test]
+fn live_settings_survive_and_look_right_elsewhere() {
+    use yarumi_document::art::*;
+    use yarumi_document::effects::{Effect as Fx, EffectKind};
+    let fill = |c| Look::fill(Paint::Flat(c));
+    let rect = |w: f64, h: f64| {
+        Object::new(Kind::Shape(Figure::Rect {
+            w,
+            h,
+            corners: Default::default(),
+        }))
+    };
+    let mut a = Art::default();
+    let mut put = |mut o: Object, name: &str, x: f64, y: f64| {
+        (o.name, o.xform) = (name.into(), [1.0, 0.0, 0.0, 1.0, x, y]);
+        a.add(o, None)
+    };
+    let mut shadow = rect(60.0, 40.0);
+    shadow.looks.push(fill([0.9, 0.3, 0.1, 1.0]));
+    for kind in [EffectKind::InnerShadow, EffectKind::DropShadow] {
+        shadow.effects.push(Effect {
+            on: true,
+            what: What::Pixels(Fx::new(kind)),
+        });
+    }
+    put(shadow, "shadow", 30.0, 30.0);
+    let mut dots = rect(80.0, 60.0);
+    let mut dot = Object::new(Kind::Shape(Figure::Ellipse { w: 8.0, h: 8.0 }));
+    dot.looks.push(fill([0.1, 0.4, 0.8, 1.0]));
+    dots.looks.push(Look::fill(Paint::Tile(Arc::new(Tile {
+        w: 8.0,
+        h: 8.0,
+        gap: [4.0, 4.0],
+        shift: 0.5,
+        parts: vec![Arc::new(dot)],
+        xform: [0.8, 0.6, -0.6, 0.8, 0.0, 0.0],
+    }))));
+    put(dots, "dots", 130.0, 20.0);
+    let mut arrow = Object::new(Kind::Shape(Figure::Line { x: 90.0, y: 30.0 }));
+    arrow.looks.push(Look::stroke(
+        Paint::Flat([0.2, 0.0, 0.5, 1.0]),
+        Pen {
+            width: 5.0,
+            end: Some(Tip {
+                shape: TipShape::Arrow,
+                size: 1.0,
+            }),
+            widths: vec![[0.0, 0.2], [1.0, 1.0]],
+            ..Default::default()
+        },
+    ));
+    put(arrow, "arrow", 20.0, 110.0);
+    let mut rough = Object::new(Kind::Shape(Figure::Ellipse { w: 60.0, h: 60.0 }));
+    rough.looks.push(fill([0.1, 0.6, 0.2, 1.0]));
+    rough.effects.push(Effect {
+        on: true,
+        what: What::Zigzag {
+            size: 4.0,
+            step: 9.0,
+            smooth: true,
+        },
+    });
+    put(rough, "rough", 140.0, 100.0);
+    let m = yarumi_document::transform::Mat3::IDENTITY;
+    let (text, notes) = svg::write_art(&a, 240, 180, m, &Options::default());
+    assert!(notes.iter().all(|n| n.contains("plain paths")), "{notes:?}");
+    let back = svg::read(text.as_bytes()).unwrap();
+    assert!(back.notes.is_empty(), "{:?}", back.notes);
+    for (_, o) in a.walk().iter().filter(|(_, o)| o.name != "dots") {
+        let mut n = find(&back.art, &o.name).clone();
+        n.id = o.id;
+        assert_eq!(&n, &***o);
+    }
+    let (want, _) = svg::rasterize(text.as_bytes(), None).unwrap();
+    let got = show(&back);
+    save("live", &want, &got);
+    let (mean, far) = differ(&want, &got);
+    assert!(mean < 0.006 && far < 0.01, "{mean} {far}");
+    // Moving a point elsewhere wins over the settings kept beside it.
+    let i = text.find("<path").unwrap();
+    let j = i + text[i..].find(" d=\"M").unwrap() + 5;
+    let other = format!("{}9{}", &text[..j], &text[j..]);
+    let back = svg::read(other.as_bytes()).unwrap();
+    assert!(
+        back.notes.iter().any(|n| n.text.contains("another program")),
+        "{:?}",
+        back.notes
+    );
+}
+
+#[test]
+fn filters_and_patterns_of_other_programs_are_read() {
+    let text = br##"<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100" viewBox="0 0 100 50">
+        <filter id="s"><feDropShadow dx="2" dy="2" stdDeviation="1.5" flood-color="#00f" flood-opacity="0.5"/></filter>
+        <filter id="b"><feGaussianBlur stdDeviation="2"/></filter>
+        <filter id="t"><feTurbulence baseFrequency="0.1"/></filter>
+        <pattern id="p" x="1" y="1" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(30)">
+            <rect x="1" y="1" width="3" height="3" fill="#c30"/></pattern>
+        <rect id="one" x="8" y="8" width="20" height="20" fill="#393" filter="url(#s)"/>
+        <rect id="two" x="42" y="12" width="14" height="20" fill="#339" filter="url(#b)"/>
+        <rect id="three" x="70" y="5" width="25" height="38" fill="url(#p)" stroke="#000" stroke-width=".5"/>
+        <g display="none"><rect id="four" width="5" height="5"/></g></svg>"##;
+    let d = svg::read(text).unwrap();
+    assert!(d.notes.is_empty(), "{:?}", d.notes);
+    let (want, _) = svg::rasterize(text, None).unwrap();
+    let got = show(&d);
+    save("filters", &want, &got);
+    let (mean, far) = differ(&want, &got);
+    // resvg cuts the blur at the edge of the filter region and stretches a small picture of the pattern.
+    assert!(mean < 0.012 && far < 0.002, "{mean} {far}");
 }

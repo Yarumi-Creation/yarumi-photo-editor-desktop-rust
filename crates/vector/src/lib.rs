@@ -2,15 +2,19 @@
 //! antialiased polygon code, so they stay sharp under any transform.
 
 pub mod align;
+pub mod autotrace;
 pub mod combine;
 pub mod comic;
 pub mod geometry;
+pub mod ink;
 pub use kurbo;
 pub mod kit;
+pub mod live;
 pub mod nodes;
 pub mod pathfinder;
 pub mod scene;
 pub mod shape;
+pub mod stock;
 pub mod svg;
 pub mod text;
 

@@ -114,7 +114,7 @@ impl App {
         self.show(d);
     }
 
-    fn sync_dialog(&mut self) {
+    pub fn sync_dialog(&mut self) {
         let Some(d) = &self.dialog else {
             self.global(|g| g.set_dialog_open(false));
             if let Some(ui) = self.ui.upgrade() {

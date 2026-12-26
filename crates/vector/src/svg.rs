@@ -20,10 +20,101 @@ pub use read::{Drawing, Level, Note, read, unpack};
 use resvg::{tiny_skia, usvg};
 use std::sync::{Arc, LazyLock};
 pub use write::{Options, Pixels, write, write_art};
-use yarumi_document::art::Art;
+use yarumi_document::art::{Art, Kind, Object};
 use yarumi_document::layer::Source;
 use yarumi_document::transform::Mat3;
 use yarumi_document::{Layer, LayerKind, Raster, TileMap};
+
+/// What stands in for the checksum until the file is complete.
+const NO_SUM: &str = "................";
+
+/// A checksum over everything visible in an element, so that live settings are used only while nobody changed what was
+/// written from them.
+fn sum(d: &roxmltree::Document, n: roxmltree::Node) -> String {
+    /// FNV-1a: the same in every version of this program, unlike the hasher of the standard library.
+    struct Fnv(u64);
+    impl Fnv {
+        fn add(&mut self, v: &str) {
+            for b in v.bytes().chain([0xff]) {
+                self.0 = (self.0 ^ b as u64).wrapping_mul(0x0100_0000_01b3);
+            }
+        }
+    }
+    type Ids<'a, 'i> = std::collections::HashMap<&'a str, roxmltree::Node<'a, 'i>>;
+    fn go<'a, 'i>(n: roxmltree::Node<'a, 'i>, ids: &Ids<'a, 'i>, depth: usize, h: &mut Fnv) {
+        if let Some(t) = n.text().filter(|_| n.is_text()) {
+            t.split_whitespace().for_each(|w| h.add(w));
+        }
+        if !n.is_element() || depth > 200 {
+            return;
+        }
+        h.add(n.tag_name().name());
+        let mut v: Vec<(&str, &str)> = n
+            .attributes()
+            .map(|a| (a.name(), a.value()))
+            .filter(|(k, _)| *k != "id" && !k.starts_with("data-"))
+            .collect();
+        v.sort();
+        for (k, v) in v {
+            h.add(k);
+            // Names may change when files are joined; what they stand for counts.
+            let to = v
+                .strip_prefix("url(#")
+                .and_then(|v| v.strip_suffix(')'))
+                .and_then(|i| ids.get(i));
+            match to {
+                Some(t) => go(*t, ids, depth + 20, h),
+                None => h.add(v),
+            }
+        }
+        n.children().for_each(|c| go(c, ids, depth + 1, h));
+        h.add("");
+    }
+    let ids: Ids = d.descendants().filter_map(|n| Some((n.attribute("id")?, n))).collect();
+    let mut h = Fnv(0xcbf2_9ce4_8422_2325);
+    go(n, &ids, 0, &mut h);
+    format!("{:016x}", h.0)
+}
+/// Put the checksums in.
+fn sealed(mut text: String) -> String {
+    if !text.contains(NO_SUM) {
+        return text;
+    }
+    let o = roxmltree::ParsingOptions {
+        nodes_limit: 5_000_000,
+        ..Default::default()
+    };
+    let list: Vec<(std::ops::Range<usize>, String)> = match roxmltree::Document::parse_with_options(&text, o) {
+        Ok(d) => d
+            .descendants()
+            .filter_map(|n| {
+                let a = n.attribute_node("data-yarumi-sum")?;
+                Some((a.range_value(), sum(&d, n)))
+            })
+            .collect(),
+        Err(_) => Vec::new(),
+    };
+    for (r, s) in list {
+        text.replace_range(r, &s);
+    }
+    text
+}
+/// Without ties to one document and attributes from elsewhere.
+fn strip(o: &mut Object) {
+    (o.symbol, o.style, o.id) = (None, None, 0);
+    o.attrs.clear();
+    o.looks.iter_mut().for_each(|l| l.swatch = None);
+    if let Kind::Text(serde_json::Value::Object(v)) = &mut o.kind {
+        v.remove("char_style");
+        v.remove("para_style");
+    }
+    if let Kind::Group(c) = &mut o.kind {
+        c.iter_mut().for_each(|c| strip(Arc::make_mut(c)));
+    }
+    for c in [&mut o.clip, &mut o.mask].into_iter().flatten() {
+        strip(Arc::make_mut(c));
+    }
+}
 
 /// The library stands on fonts like Arial and Times New Roman and leaves text out where these are missing. Name
 /// installed ones instead.
