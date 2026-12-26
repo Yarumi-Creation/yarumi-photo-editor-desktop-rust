@@ -1,6 +1,6 @@
 # Changes
 
-## 0.1.0 (not released)
+## 0.1.0
 
 The first version: Image Studio, Painting Studio (brushes, guides, pixel art, animation, comics, references, time-lapse), Develop, Library, Convert, merging, plugins, AI models you add yourself, installers and packages for
 Windows, Linux and macOS.

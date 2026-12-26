@@ -8,7 +8,7 @@ A photo editor for the desktop: layers and painting, RAW development, a photo li
 
 ## Install
 
-Once a release is published:
+From a terminal, on Windows and on Linux:
 
 ```powershell
 irm https://raw.githubusercontent.com/Yarumi-Creation/yarumi-photo-editor-desktop-rust/main/install.ps1 | iex
@@ -19,7 +19,8 @@ curl -fsSL https://raw.githubusercontent.com/Yarumi-Creation/yarumi-photo-editor
 ```
 
 They install for your user only, without administrator rights, after checking the download against `SHA256SUMS`. Setup programs, deb, rpm,
-AppImage, Arch, Flatpak and dmg packages are built as well. Until then, [build it yourself](BUILDING.md).
+AppImage, Arch, Flatpak and dmg packages are on the [releases page](https://github.com/Yarumi-Creation/yarumi-photo-editor-desktop-rust/releases);
+none are code-signed, so Windows and macOS warn about them. You can also [build it yourself](BUILDING.md).
 
 To remove it: Settings → Apps on Windows, `~/.local/opt/yarumi-photo/bin/yarumi-photo-uninstall` on Linux.
 

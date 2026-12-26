@@ -13,5 +13,4 @@ Apache-2.0, BSD, Zlib, ISC, MPL-2.0, BSL-1.0 or Unicode terms. These deserve att
 
 The program's icons were made for it. No fonts, presets, sample pictures, camera profiles or AI models from others are included.
 
-**Yarumi Photo's own licence has not been chosen.** That is the owner's decision, and it should be made before the first public release, together with
-the choice for Slint. This page is a summary, not legal advice.
+**Yarumi Photo's own licence has not been chosen.** That is the owner's decision, together with the choice for Slint. This page is a summary, not legal advice.

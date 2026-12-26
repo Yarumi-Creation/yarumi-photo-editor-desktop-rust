@@ -1,6 +1,6 @@
 # Development status
 
-Version 0.1.0, not released. How to read the last column:
+Version 0.1.0. How to read the last column:
 
 - **window**: done in the real program on Windows 11 (GTX 1080 Ti), driven by script with screenshots looked at
 - **test**: automated tests check the result; they run in CI on Windows, Linux and macOS
