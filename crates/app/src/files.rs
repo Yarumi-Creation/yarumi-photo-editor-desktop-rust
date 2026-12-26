@@ -621,6 +621,7 @@ impl App {
                         a.settings.remember(&file);
                         a.settings.save(&a.folders);
                         a.files.thumbs.remove(&file);
+                        a.deliver_saved(uid);
                         a.say(&if notes.is_empty() {
                             format!("Saved {}", file.display())
                         } else {
@@ -1441,6 +1442,7 @@ pub fn svg_text(
             editable,
             outlines,
             pixels: if pixels { Some(&picture) } else { None },
+            ..Default::default()
         },
     ))
 }

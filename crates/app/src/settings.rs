@@ -51,6 +51,9 @@ pub struct Settings {
     pub layout: Layout,
     pub layouts: BTreeMap<String, Layout>,
     pub exports: BTreeMap<String, ExportOptions>,
+    /// Sets of outputs for objects and artboards.
+    pub outputs: BTreeMap<String, Vec<yarumi_document::kit::Output>>,
+    pub svg_tidy: yarumi_vector::svg::tidy::Settings,
     pub catalog: Option<PathBuf>,
     pub import_to: String,
     pub import_names: String,
@@ -126,6 +129,8 @@ impl Default for Settings {
             lapse_every: 0,
             lapse_edge: 1080,
             lapse_auto: false,
+            outputs: BTreeMap::new(),
+            svg_tidy: Default::default(),
             layout: Layout::default(),
             layouts: BTreeMap::new(),
             exports: BTreeMap::new(),

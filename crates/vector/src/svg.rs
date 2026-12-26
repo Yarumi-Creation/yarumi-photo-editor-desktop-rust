@@ -1,6 +1,10 @@
 //! Reading and writing SVG.
 
 mod read;
+pub mod share;
+pub mod source;
+pub mod tidy;
+pub mod words;
 mod write;
 
 /// The words for the widths of letters, narrowest first.
@@ -19,7 +23,7 @@ const WIDTHS: [&str; 9] = [
 pub use read::{Drawing, Level, Note, read, unpack};
 use resvg::{tiny_skia, usvg};
 use std::sync::{Arc, LazyLock};
-pub use write::{Options, Pixels, write, write_art};
+pub use write::{Options, Pixels, escape, write, write_art};
 use yarumi_document::art::{Art, Kind, Object};
 use yarumi_document::layer::Source;
 use yarumi_document::transform::Mat3;
@@ -186,6 +190,13 @@ fn trusted_only() -> usvg::Options<'static> {
 
 fn parse(data: &[u8]) -> Result<usvg::Tree, String> {
     usvg::Tree::from_data(data, &trusted_only()).map_err(|e| e.to_string())
+}
+
+/// The bytes of an `.svgz` file.
+pub fn pack(data: &[u8]) -> Result<Vec<u8>, String> {
+    use std::io::Write;
+    let mut z = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::best());
+    z.write_all(data).and_then(|()| z.finish()).map_err(|e| e.to_string())
 }
 
 /// Draw at the file's own size, or `long_edge` pixels. Returns sRGB pixels with straight alpha.

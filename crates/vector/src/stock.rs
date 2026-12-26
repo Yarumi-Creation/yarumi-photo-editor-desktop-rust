@@ -246,7 +246,7 @@ mod tests {
         let dot = rect(50.0, 20.0, 20.0, 10.0, c);
         let t = pattern_of(&[f.clone(), dot.clone()]).unwrap();
         assert_eq!((t.w, t.h, t.parts.len(), t.parts[0].xform[4]), (50.0, 40.0, 1, 40.0));
-        let t = pattern_of(&[dot.clone()]).unwrap();
+        let t = pattern_of(std::slice::from_ref(&dot)).unwrap();
         assert_eq!((t.w, t.h, t.parts[0].xform[4]), (20.0, 10.0, 0.0));
         assert!(pattern_of(&[]).is_none());
         assert!(brush_of(&[f], Laid::Repeated).is_none());

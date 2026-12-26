@@ -93,6 +93,27 @@ first artboard its middle lies on when artboards are moved or duplicated. **Expo
 export preset, with everything visible in it; where artboards overlap, both show what lies there. Objects may lie outside of every
 artboard; they are simply in no exported file. Nothing outside the canvas is shown, so new artboards enlarge it where needed.
 
+## Exporting many things at once
+
+Objects and artboards can each hold a list of formats: open **Export** in their panel and add formats, sizes (`1x 2x`, `64` for the longer edge,
+`200w`, `100h`) and a file name with `{name}`, `{doc}`, `{scale}`, `{w}` and `{h}`, where a slash makes a folder. Presets cover web, icon
+libraries, app icons, favicons and screen densities; your own can be kept. **File → Export assets** then writes all of them. Every size is
+drawn from the objects, not enlarged, except when a layer has effects such as a shadow; then the finished picture is resized and a note says so.
+ICO files hold all sizes given. SVGZ is a packed SVG.
+
+Files that this session wrote and nobody has changed since are replaced. All others are kept, and the new file gets a number. The folder, and
+exporting again after each saving, hold until the document is closed: they are not in the project file, so a project from somebody else never
+writes files by itself.
+
+## Icons and logos
+
+**File → New icon or logo** starts with artboards, clear edges, a grid and exports already set up. **Icon guides** draw a circle, a square, a wide and
+a tall box that look equally heavy, with the middle and the diagonals. **Small sizes** in the panel shows the icon at 16 to 64 real pixels on
+white, on black and in one colour. **Align to whole pixels** moves edges onto the grid, with the middle of odd lines on half pixels; it only
+acts when asked to. Guides are for the eye: objects snap to the grid and the clear edge, not to the circle and boxes.
+
+Zoomed in, drawings are drawn again at the size they are looked at. Documents with masks, layer effects or a selection show their pixels instead.
+
 ## Assets
 
 - **Swatches** are colours and gradients that objects follow: change the swatch and they all change. A click fills the chosen objects, a
@@ -118,5 +139,22 @@ Opening an SVG makes a drawing of real objects. Whatever is left out or changed 
 - **Kept editable:** effects, brushes and changing widths are written as plain shapes that any program shows, with this program's own settings beside
   them. Opening the file here brings the settings back, unless another program changed those shapes; then the shapes count and a
   note says so.
+
+### The source
+
+**Object → SVG source** (Ctrl+Shift+U) opens the text of the drawing beside the canvas. Both are the same drawing: a click in the text
+chooses the object, choosing an object shows its line, and typing changes the drawing after a short pause as one step to undo. Objects whose
+text was not touched keep everything SVG cannot say, such as live effects and swatches. While the text has a mistake, the line is marked and
+the drawing stays as it was. Below the text are the path to the element, ways to the ones around it, and its attributes. Find, replace and
+**Format** work on the whole text. Sources above 1 MB are not shown. There is no completion of names while typing.
+
+### Small files
+
+**File → Export small SVG** and **Make an SVG file smaller** show the sizes, and the picture before and after with their difference, for
+every choice; steps that cost something say so. Presets cover websites, icons, Slint, icon sets, favicons, logos and fine drawings. A file
+that was opened is never written over by itself.
+
+**Object → Copy as** gives the chosen objects as SVG, path data, an address for style sheets, Base64, a React component, or a Slint component.
+Path data and Slint hold plain colours only and say what they left out.
 
 **Convert** draws an SVG straight to pixels with resvg, so all its filters appear there.

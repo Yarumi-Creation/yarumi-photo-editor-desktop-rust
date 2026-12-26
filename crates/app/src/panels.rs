@@ -55,6 +55,8 @@ pub fn install(g: &yarumi_ui::App) {
     g.set_properties(m());
     g.set_objects(m());
     g.set_object_params(m());
+    g.set_source_rows(m());
+    g.set_source_params(m());
     g.set_history(m());
     g.set_channels(m());
     g.set_snapshots(m());
@@ -111,6 +113,8 @@ pub fn refresh(a: &mut App) {
             sync(&g.get_asset_params(), assets);
             g.set_object_title(title.into());
         });
+        a.code_sync();
+        a.icon_sync();
     }
     let layers = if studio { layer_rows(a) } else { Vec::new() };
     let layer_params = if studio { layer_params(a) } else { Vec::new() };

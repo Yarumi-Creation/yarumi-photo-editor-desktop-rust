@@ -5,6 +5,7 @@ import { App, ObjectRow } from "app.slint";
 import { Focus, IconButton, Panel, PanelTabs } from "widgets.slint";
 import { ParamList, ParamBar } from "params.slint";
 import { Canvas } from "canvas.slint";
+import { SourcePane } from "source.slint";
 import { TabBar, Toolbar, LayersPanel, HistoryPanel, NavigatorPanel, NoDocument, ColorPanel } from "edit.slint";
 
 component ObjectLine inherits Rectangle {
@@ -106,10 +107,23 @@ export component VectorWorkspace inherits VerticalLayout {
         VerticalLayout {
             horizontal-stretch: 1;
             if !App.fullscreen: TabBar {}
-            Rectangle {
+            HorizontalLayout {
                 vertical-stretch: 1;
-                Canvas { width: 100%; height: 100%; focus-wanted => { root.focus-wanted(); } }
-                if !App.has-document: NoDocument {}
+                Rectangle {
+                    horizontal-stretch: 1;
+                    min-width: 120px;
+                    Canvas { width: 100%; height: 100%; focus-wanted => { root.focus-wanted(); } }
+                    if !App.has-document: NoDocument {}
+                }
+                if App.source-open: Rectangle {
+                    width: 5px;
+                    background: grip.has-hover || grip.pressed ? Theme.accent : Theme.border;
+                    grip := TouchArea {
+                        mouse-cursor: ew-resize;
+                        moved => { App.source-width = clamp(App.source-width - (self.mouse-x - self.pressed-x), 260px, max(260px, root.width - 700px)); }
+                    }
+                }
+                if App.source-open: SourcePane { width: App.source-width; }
             }
         }
         if App.panels: Rectangle {

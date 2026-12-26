@@ -90,6 +90,7 @@ pub struct Doc {
     pub unfolded: HashSet<ObjectId>,
     /// Horizontal ones first in the pair.
     pub guides: Vec<(bool, f64)>,
+    pub deliver: crate::deliver::Last,
     pub samples: Vec<(i32, i32)>,
     pub photo_id: Option<i64>,
     pub preview: Option<Preview>,
@@ -227,6 +228,11 @@ pub struct App {
     pub bg: [f32; 3],
     pub hsv: [f32; 3],
     pub brushes: crate::brushes::State,
+    pub code: crate::code::State,
+    pub deliver: crate::deliver::State,
+    pub sharp: Option<crate::sharp::Sharp>,
+    /// A document that can only be shown as it is.
+    pub sharp_never: Option<std::sync::Weak<Document>>,
     pub colour: crate::colour::State,
     pub pixels: crate::pixels::State,
     pub film: crate::film::State,
@@ -297,6 +303,10 @@ impl App {
             bg: [1.0; 3],
             hsv: [0.0; 3],
             brushes: Default::default(),
+            code: Default::default(),
+            deliver: Default::default(),
+            sharp: None,
+            sharp_never: None,
             colour: Default::default(),
             pixels: Default::default(),
             film: Default::default(),
@@ -448,6 +458,7 @@ impl App {
             inside: None,
             unfolded: HashSet::new(),
             guides: Vec::new(),
+            deliver: Default::default(),
             samples: Vec::new(),
             photo_id: None,
             preview: None,
@@ -592,6 +603,11 @@ impl App {
             "transform" => self.preview_transform(),
             "mesh" => self.preview_bend(),
             "trace" => self.preview_trace(),
+            "source" => self.code_sync(),
+            "source-apply" => self.code_apply(),
+            "tidy" => self.preview_tidy(),
+            "icon" => self.icon_sync(),
+            "sharp" => self.dirty.canvas = true,
             "strokes" | "pages" | "seamless" | "lapse" => self.dirty.panels = true,
             _ => self.refresh_sources(),
         }
@@ -677,16 +693,21 @@ impl App {
         let masked = self.dev.show_mask;
         // Movement is only shown while nothing is painted: the pointer meets pixels where they are stored.
         let moving = self.tool.on("moving") && !self.tool.stroking();
+        let vector = self.in_vector();
         let Some(d) = self.docs.get_mut(self.cur) else { return };
         (d.view.width, d.view.height) = ((w.round() as u32).max(1), (h.round() as u32).max(1));
         if d.fit && w > 8.0 && h > 8.0 {
             d.fit = false;
             let (a, b) = d.shown_size();
             d.view.fit(a.round() as u32, b.round() as u32);
-            // Small pictures are shown at their real size.
-            d.view.zoom = d.view.zoom.min(1.0);
+            // Small pictures are shown at their real size; drawings such as icons need room to work.
+            if !vector {
+                d.view.zoom = d.view.zoom.min(1.0);
+            }
             self.dirty.overlay = true;
         }
+        let sharp = self.sharp();
+        let Some(d) = self.docs.get_mut(self.cur) else { return };
         let v = &mut d.view;
         (v.background, v.checks, v.phase, v.clipping) = (back, checks, phase, clipping);
         v.grid = show_grid.then_some(grid.max(1.0));
@@ -700,9 +721,14 @@ impl App {
             v.quick_mask = masked;
             v
         };
-        let (doc, view) = match &d.preview {
-            Some(p) => (p.doc.clone(), scaled(v, p)),
-            None => {
+        let (doc, view) = match (&d.preview, sharp) {
+            (Some(p), _) => (p.doc.clone(), scaled(v, p)),
+            (None, Some((p, area))) => {
+                let mut w = v.clone();
+                w.center = (w.center.0 - area.x0 as f64, w.center.1 - area.y0 as f64);
+                (p.doc.clone(), scaled(&w, &p))
+            }
+            (None, None) => {
                 let mut v = v.clone();
                 let (doc, camera) = self.film.on_screen(d, moving);
                 if let Some(k) = camera {

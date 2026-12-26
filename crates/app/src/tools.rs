@@ -3132,6 +3132,18 @@ impl App {
         for l in crate::guides::composition(self.tool.opt("composition") as usize, w, h) {
             path(&mut faint, &l, false);
         }
+        if self.tool.opt("icon-guides") > 0.5 && self.in_vector() {
+            let boards: Vec<_> = d.doc().boards.iter().map(|b| [b.x, b.y, b.w, b.h]).collect();
+            for r in if boards.is_empty() {
+                vec![[0.0, 0.0, w, h]]
+            } else {
+                boards
+            } {
+                for l in crate::guides::icon_lines(r) {
+                    path(&mut faint, &l, false);
+                }
+            }
+        }
         for l in self.page_lines() {
             path(&mut guides, &l, false);
         }

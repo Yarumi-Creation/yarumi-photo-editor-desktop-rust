@@ -1,0 +1,124 @@
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { Icons } from "icons.slint";
+import { App, SourceRow } from "app.slint";
+import { Focus, Field, IconButton, TextButton } from "widgets.slint";
+import { ParamList } from "params.slint";
+
+// The SVG source of the drawing. The text field draws no letters itself: the coloured words lie over it, in a font where
+// every letter is equally wide.
+export component SourcePane inherits Rectangle {
+    background: Theme.bg;
+    property <length> number-width: 44px;
+    function show-caret(x: length, y: length, h: length) {
+        if y < -sv.content-y + 4px { sv.content-y = min(0px, -y + 4px); }
+        if y + h > -sv.content-y + sv.visible-height - 14px { sv.content-y = -(y + h - sv.visible-height + 14px); }
+        if x < -sv.content-x { sv.content-x = min(0px, -x + 40px); }
+        if x > -sv.content-x + sv.visible-width - root.number-width - 20px { sv.content-x = -(x - sv.visible-width + root.number-width + 60px); }
+    }
+    function look() {
+        App.source-view(floor(-sv.content-y / input.line), ceil(sv.visible-height / input.line) + 1, floor(-sv.content-x / input.letter), ceil(sv.visible-width / input.letter) + 1);
+    }
+    VerticalLayout {
+        Rectangle {
+            height: 32px;
+            background: Theme.panel;
+            HorizontalLayout {
+                padding: 5px;
+                spacing: 5px;
+                Field { horizontal-stretch: 1; min-width: 50px; label: "Find in the source"; placeholder: "Find"; text: App.source-find; live: true; accepted(t) => { App.param("source", "find", 0, t, true); } }
+                IconButton { width: 22px; height: 22px; icon: Icons.down; tip: "Next place"; clicked => { App.param("source", "next", 0, "", true); } }
+                Field { horizontal-stretch: 1; min-width: 50px; label: "Replace with"; placeholder: "Replace with"; text: App.source-replace; live: true; accepted(t) => { App.param("source", "replace", 0, t, true); } }
+                TextButton { text: "Replace"; clicked => { App.param("source", "one", 0, "", true); } }
+                TextButton { text: "All"; tip: "Replace everywhere"; clicked => { App.param("source", "all", 0, "", true); } }
+                TextButton { text: "Format"; tip: "One element on each line"; clicked => { App.param("source", "format", 0, "", true); } }
+                IconButton { width: 22px; height: 22px; icon: Icons.close; tip: "Close the source"; clicked => { App.command("vec-source"); } }
+            }
+        }
+        Rectangle {
+            vertical-stretch: 1;
+            clip: true;
+            Rectangle { x: 0px; width: root.number-width - 6px; background: Theme.panel; }
+            // Keys the text has no use for must not reach the canvas and move objects.
+            FocusScope {
+            x: 0px; width: parent.width;
+            focus-on-click: false;
+            focus-on-tab-navigation: false;
+            key-pressed(e) => {
+                if e.text == Key.Escape { Focus.returned += 1; return accept; }
+                if e.text == Key.LeftArrow || e.text == Key.RightArrow || e.text == Key.UpArrow || e.text == Key.DownArrow || e.text == Key.Home || e.text == Key.End
+                    || e.text == Key.PageUp || e.text == Key.PageDown || e.text == Key.Delete || e.text == Key.Backspace { return accept; }
+                reject
+            }
+            sv := ScrollView {
+                x: root.number-width;
+                width: parent.width - root.number-width;
+                content-width: max(self.visible-width, input.preferred-width + 40px);
+                content-height: max(self.visible-height, input.preferred-height + 40px);
+                changed content-y => { root.look(); }
+                changed content-x => { root.look(); }
+                changed visible-height => { root.look(); }
+                changed visible-width => { root.look(); }
+                input := TextInput {
+                    x: 0px; y: 0px;
+                    width: parent.content-width; height: parent.content-height;
+                    property <length> line: max(1px, self.preferred-height / max(1, App.source-lines));
+                    property <length> letter: max(1px, probe.preferred-width / 40);
+                    single-line: false; wrap: no-wrap;
+                    font-family: App.source-font; font-size: 12px;
+                    color: transparent;
+                    selection-foreground-color: transparent;
+                    selection-background-color: Theme.accent-dim;
+                    text-cursor-width: 2px;
+                    accessible-role: text-input; accessible-label: "SVG source";
+                    // The steps of the document, unless the text says something the drawing does not show yet.
+                    key-pressed(e) => {
+                        if (e.modifiers.control || e.modifiers.meta) && !App.source-ahead && (e.text == "z" || e.text == "Z" || e.text == "y") {
+                            App.command(e.modifiers.shift || e.text == "y" ? "redo" : "undo");
+                            return accept;
+                        }
+                        reject
+                    }
+                    edited => { App.source-edit(self.text); root.look(); }
+                    cursor-position-changed(p) => { root.show-caret(p.x, p.y, self.line); }
+                    changed cursor-position-byte-offset => { App.source-caret(self.anchor-position-byte-offset, self.cursor-position-byte-offset, self.has-focus); }
+                    changed line => { root.look(); }
+                    init => { self.text = App.source-text; root.look(); }
+                }
+                Rectangle {
+                    x: 0px; y: 0px; width: input.width; height: input.height;
+                    for r[i] in App.source-rows: Rectangle {
+                        x: 0px; y: (App.source-first + i) * input.line; height: input.line;
+                        for w in r.words: Text {
+                            x: w.at * input.letter; height: parent.height; vertical-alignment: center;
+                            text: w.text; font-family: App.source-font; font-size: 12px; wrap: no-wrap;
+                            color: w.kind == 1 ? Theme.accent.brighter(35%) : w.kind == 2 ? #8fb8e8 : w.kind == 3 ? #a7d3a0 : w.kind == 5 ? Theme.text-faint : w.kind == 6 ? #e0b27a : w.kind == 0 || w.kind == 7 ? Theme.text-dim : Theme.text;
+                        }
+                    }
+                }
+            }
+            }
+            for r[i] in App.source-rows: Rectangle {
+                x: 0px; y: (App.source-first + i) * input.line + sv.content-y; height: input.line; width: root.number-width - 6px;
+                background: r.bad ? Theme.danger : r.here ? Theme.accent-dim : transparent;
+                Text { x: 0px; width: parent.width - 6px; horizontal-alignment: right; vertical-alignment: center; text: r.number; font-family: App.source-font; font-size: 10px; color: r.bad ? #ffffff : Theme.text-faint; }
+            }
+            probe := Text { visible: false; text: "MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM"; font-family: App.source-font; font-size: 12px; }
+            property <int> filled: App.source-serial;
+            changed filled => { if input.text != App.source-text { input.text = App.source-text; } root.look(); }
+            property <int> jumped: App.source-jump;
+            changed jumped => { if App.source-grab { input.focus(); } input.set-selection-offsets(App.source-from, App.source-to); root.look(); }
+        }
+        Rectangle {
+            height: 24px;
+            background: App.source-bad ? Theme.danger.with-alpha(0.35) : Theme.panel;
+            accessible-role: text; accessible-label: App.source-note;
+            Text { x: 8px; width: parent.width - 16px; text: App.source-note; color: App.source-bad ? Theme.text : Theme.text-dim; font-size: Theme.fs-small; vertical-alignment: center; overflow: elide; }
+        }
+        Rectangle {
+            height: 170px;
+            background: Theme.panel;
+            ParamList { width: 100%; height: 100%; scope: "source"; params: App.source-params; }
+        }
+    }
+}

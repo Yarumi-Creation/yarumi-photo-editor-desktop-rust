@@ -5,10 +5,12 @@ mod art;
 mod assets;
 mod board;
 mod brushes;
+mod code;
 mod colour;
 mod comic;
 mod commands;
 mod convert;
+mod deliver;
 mod develop;
 mod dialogs;
 mod extensions;
@@ -29,6 +31,7 @@ mod params;
 mod pixels;
 mod prefs;
 mod settings;
+mod sharp;
 mod sheets;
 mod state;
 mod stylus;
@@ -142,6 +145,15 @@ fn connect(ui: &MainWindow) {
     g.on_select_tool(|t| with(|a| a.set_tool(&t)));
     g.on_layer(|what, id, extra| with(|a| a.layer_action(&what, id, extra)));
     g.on_object(|what, id, extra| with(|a| a.object_action(&what, id, extra)));
+    g.on_source_edit(|t| with(|a| a.code_edit(&t)));
+    g.on_source_caret(|from, to, inside| with(|a| a.code_caret(from.max(0) as usize, to.max(0) as usize, inside)));
+    g.on_source_view(|line, lines, col, cols| {
+        with(|a| {
+            let n = |v: i32| v.max(0) as usize;
+            a.code.view = [n(line), n(lines), n(col), n(cols)];
+            a.code_rows();
+        })
+    });
     g.on_object_name(|id, t| with(|a| a.rename_object(id, &t)));
     g.on_layer_name(|id, t| {
         with(|a| {

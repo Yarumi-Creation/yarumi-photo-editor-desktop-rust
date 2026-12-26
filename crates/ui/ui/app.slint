@@ -74,6 +74,10 @@ export struct PhotoRow {
 // An object of a drawing; `kind` is group, shape, path, text or picture.
 export struct ObjectRow { id: int, name: string, kind: string, info: string, level: int, open: bool, visible: bool, locked: bool, selected: bool }
 
+// A word of the source at a column; `kind` as in vector::svg::words.
+export struct SourceWord { at: int, text: string, kind: int }
+export struct SourceRow { number: int, bad: bool, here: bool, words: [SourceWord] }
+
 export struct SideRow { id: string, label: string, count: string, level: int, header: bool, selected: bool, icon: string }
 
 export struct BrushRow { id: string, name: string, info: string, picture: image, selected: bool, favourite: bool }
@@ -152,6 +156,33 @@ export global App {
     callback object(string, int, int);
     callback object-name(int, string);
     in property <[Param]> layer-params;
+
+    // The SVG source of the drawing. Rust counts `source-serial` up for a new text and `source-jump` for a new selection.
+    in property <bool> source-open;
+    in-out property <length> source-width: 480px;
+    in property <string> source-font;
+    in property <string> source-text;
+    in property <int> source-serial;
+    in property <int> source-lines: 1;
+    in property <int> source-first;
+    in property <[SourceRow]> source-rows;
+    in property <int> source-from;
+    in property <int> source-to;
+    in property <int> source-jump;
+    // The selection was asked for in the panel, so the keyboard goes to the text.
+    in property <bool> source-grab;
+    in property <string> source-find;
+    in property <string> source-replace;
+    in property <string> source-note;
+    in property <bool> source-bad;
+    in property <bool> source-ahead;
+    in property <[Param]> source-params;
+    callback source-edit(string);
+    // anchor, cursor, and whether the user is in the text
+    callback source-caret(int, int, bool);
+    // first line, lines, first column, columns that can be seen
+    callback source-view(int, int, int, int);
+
     in property <[Param]> properties;
     in property <string> properties-title;
     in property <[string]> history;

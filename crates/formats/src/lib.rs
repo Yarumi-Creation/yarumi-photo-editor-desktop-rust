@@ -434,6 +434,33 @@ pub fn prepare(mut r: Raster, from: &ColorSpace, o: &ExportOptions) -> Result<(R
 }
 
 /// Encode a prepared picture.
+/// One icon file holding pictures of several sizes, each at most 256 pixels.
+pub fn icon(sizes: &[Raster]) -> Result<Vec<u8>, FormatError> {
+    let mut all = Vec::new();
+    for r in sizes {
+        if r.width > 256 || r.height > 256 {
+            return Err(FormatError::Unsupported(
+                "Icons can be at most 256 pixels wide and high".into(),
+            ));
+        }
+        let px: Vec<u8> = r
+            .data
+            .iter()
+            .flatten()
+            .map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8)
+            .collect();
+        all.push(ico::IcoFrame::as_png(
+            &px,
+            r.width,
+            r.height,
+            image::ExtendedColorType::Rgba8,
+        )?);
+    }
+    let mut out = Vec::new();
+    ico::IcoEncoder::new(&mut out).encode_images(&all)?;
+    Ok(out)
+}
+
 pub fn encode(
     r: &Raster,
     space: &ColorSpace,

@@ -161,6 +161,28 @@ pub struct Artboard {
     /// Distance from the edge to where nothing important should be placed.
     #[serde(default)]
     pub safe: f64,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub outputs: Vec<Output>,
+}
+/// A way in which an object or artboard is exported.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Output {
+    /// Name of a picture format, or "SVG", "SVG, small" and "SVGZ".
+    pub format: String,
+    /// Such as "1x 2x", "16 32" for the longer edge in pixels, "200w" or "100h".
+    pub sizes: String,
+    /// The name of the files, with `{name}`, `{doc}`, `{scale}`, `{w}` and `{h}`; a slash makes a folder.
+    pub name: String,
+}
+impl Default for Output {
+    fn default() -> Self {
+        Self {
+            format: "PNG".into(),
+            sizes: "1x".into(),
+            name: "{name}{scale}".into(),
+        }
+    }
 }
 impl Artboard {
     pub fn is_sound(&self) -> bool {

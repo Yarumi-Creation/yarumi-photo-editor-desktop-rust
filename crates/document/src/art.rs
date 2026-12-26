@@ -108,6 +108,8 @@ pub struct Object {
     /// SVG attributes without a meaning here, kept for writing them back.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub attrs: Vec<(String, String)>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub outputs: Vec<crate::kit::Output>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -721,6 +723,7 @@ impl Object {
             clip: None,
             mask: None,
             attrs: Vec::new(),
+            outputs: Vec::new(),
         }
     }
     pub fn label(&self) -> &'static str {

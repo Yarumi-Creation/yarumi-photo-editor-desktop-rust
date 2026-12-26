@@ -60,6 +60,42 @@ pub fn composition(kind: usize, w: f64, h: f64) -> Vec<Vec<P>> {
     }
 }
 
+/// Lines that make icons of different shapes look equally large: a circle, a square, a wide and a tall box of about the
+/// same weight, the box around them, the middle and the diagonals.
+pub fn icon_lines([x, y, w, h]: [f64; 4]) -> Vec<Vec<P>> {
+    let (cx, cy, s) = (x + w / 2.0, y + h / 2.0, w.min(h));
+    let rect = |a: f64, b: f64| {
+        let (a, b) = (a * s / 2.0, b * s / 2.0);
+        vec![
+            (cx - a, cy - b),
+            (cx + a, cy - b),
+            (cx + a, cy + b),
+            (cx - a, cy + b),
+            (cx - a, cy - b),
+        ]
+    };
+    let live = 5.0 / 6.0;
+    // As much area as the circle.
+    let square = live * (std::f64::consts::PI / 4.0).sqrt();
+    let flat = square * square / live;
+    let circle = (0..=64).map(|i| {
+        let (sin, cos) = (i as f64 / 64.0 * std::f64::consts::TAU).sin_cos();
+        (cx + cos * s * live / 2.0, cy + sin * s * live / 2.0)
+    });
+    let c = s / 2.0;
+    vec![
+        rect(live, live),
+        rect(square, square),
+        rect(live, flat),
+        rect(flat, live),
+        circle.collect(),
+        vec![(cx, y), (cx, y + h)],
+        vec![(x, cy), (x + w, cy)],
+        vec![(cx - c, cy - c), (cx + c, cy + c)],
+        vec![(cx + c, cy - c), (cx - c, cy + c)],
+    ]
+}
+
 impl App {
     pub fn guide_params(&self) -> Vec<Param> {
         let mut v = Vec::new();

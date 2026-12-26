@@ -51,6 +51,11 @@ Nobody has used the program for daily work yet.
 | Vector Studio: the other tracing modes, new patterns, brushes and arrowheads from objects, drawing patterns and effects from SVG | test or code, not tried in the window |
 | Vector Studio: pen pressure in the vector brush | code only, no tablet |
 | Vector Studio: choosing alike objects, simplifying a path from the menu, adding a gradient colour by double click | not tried yet |
+| Vector Studio: SVG source beside the canvas: choosing both ways, typing, mistakes, undo, replacing everywhere (2,500 objects) | test, window |
+| Vector Studio: making SVG smaller with a comparison | test; the dialog in window, saving not tried |
+| Vector Studio: attributes below the source, formatting, going to elements; copying as SVG, path data, CSS, Base64, React and Slint | test or code, not tried in the window |
+| Vector Studio: icon templates, guides, small sizes, whole pixels, sharp zooming, exporting an artboard in several formats | test, window |
+| Vector Studio: exporting single objects, own export presets, exporting again after saving, ICO and SVGZ | test or code, not tried in the window |
 | SVG in, with a list of what was left out or changed; SVG out | test (pictures compared with resvg, written and read again), window |
 | Colour, histogram, navigator, info, channels, colour samples, guides, grid, rulers, soft proof | window or code |
 | Export with sizes, profiles, presets and warnings | test, window |
@@ -73,7 +78,7 @@ Nobody has used the program for daily work yet.
 - Animations have no sound. Lettering in bubbles runs horizontally only.
 - The monitor's profile is not read from the system; choose it in Settings → Colour. HDR screens show normal range.
 - Developing, filters and merging use the processor only.
-- Vector Studio is still growing. Missing so far: SVG source editing, icon tools, warps, gradient meshes, charts and PDF. Drawings are computed by the processor and kept as pixels until they change.
+- Vector Studio is still growing. Missing so far: warps, gradient meshes, charts and PDF. Drawings are computed by the processor and kept as pixels until they change.
 - No PSD, HEIF, AVIF or JPEG XL; PDF is written for comics only; see [FORMAT_SUPPORT.md](docs/FORMAT_SUPPORT.md).
 - No lens profiles; corrections are by hand.
 - Selecting a subject, removing a background, denoising or enlarging with AI needs a model you add. None is included.

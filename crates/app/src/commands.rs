@@ -56,6 +56,7 @@ macro_rules! cmds {
 pub const COMMANDS: &[Cmd] = cmds! {
     "File" {
         "new" "New…" "Ctrl+N" Nothing
+        "new-icon" "New icon or logo…" "" Nothing
         "open" "Open…" "Ctrl+O" Nothing
         "open-develop" "Open photo to develop…" "" Nothing
         "place" "Place as layer…" "" Doc
@@ -66,6 +67,10 @@ pub const COMMANDS: &[Cmd] = cmds! {
         "export" "Export…" "Ctrl+Shift+E" Doc
         "export-again" "Export again with the last settings" "Ctrl+Alt+E" Doc
         "export-svg" "Export as SVG…" "" Doc
+        "assets-export" "Export assets…" "" Doc
+        "assets-again" "Export assets again" "" Doc
+        "svg-tidy" "Export small SVG…" "" Doc
+        "svg-tidy-file" "Make an SVG file smaller…" "" Nothing
         "" "" "" Nothing
         "merge-hdr" "Merge exposures to HDR…" "" Nothing
         "merge-panorama" "Stitch a panorama…" "" Nothing
@@ -179,6 +184,15 @@ pub const COMMANDS: &[Cmd] = cmds! {
         "vec-path" "Convert to paths" "Ctrl+Shift+O" Objects
         "vec-clip" "Clip with the top object" "" Objects
         "vec-unclip" "Release the clipping" "" Objects
+        "vec-source" "SVG source" "Ctrl+Shift+U" Doc
+        "" "" "" Nothing
+        "copy-as-svg" "Copy as SVG source" "" Drawing
+        "copy-as-path" "Copy as path data" "" Drawing
+        "copy-as-css" "Copy as address for style sheets" "" Drawing
+        "copy-as-base64" "Copy as Base64" "" Drawing
+        "copy-as-react" "Copy as React component" "" Drawing
+        "copy-as-slint" "Copy as Slint component" "" Drawing
+        "" "" "" Nothing
         "vec-trace" "Trace a picture…" "" Doc
         "vec-pattern" "New pattern" "" Objects
         "vec-brush" "New brush" "" Objects
@@ -189,6 +203,8 @@ pub const COMMANDS: &[Cmd] = cmds! {
         "vec-expand" "Outline strokes" "" Objects
         "vec-appearance" "Expand appearance" "" Objects
         "" "" "" Nothing
+        "vec-pixels" "Align to whole pixels" "" Objects
+        "icon-guides" "Icon guides" "" Doc
         "vec-same-look" "Choose all that look the same" "" Objects
         "vec-same-fill" "Choose all with this fill" "" Objects
         "vec-same-stroke" "Choose all with this stroke" "" Objects
@@ -621,6 +637,7 @@ impl App {
             "depth-16" => depth == Some(Depth::U16),
             "depth-32" => depth == Some(Depth::F32),
             "grid" => self.tool.grid,
+            "icon-guides" => self.tool.opt("icon-guides") > 0.5,
             "rulers" => self.settings.rulers,
             "snapping" => self.settings.snapping,
             "clipping" => self.tool.clipping,
@@ -849,6 +866,9 @@ impl App {
         }
         if self.takes(id) {
             return self.edit_objects(id);
+        }
+        if self.code_command(id) || self.deliver_command(id) {
+            return;
         }
         if id.starts_with("vec-") || id.starts_with("node-") {
             return self.vector_command(id);
@@ -1942,6 +1962,7 @@ pub fn connect(ui: &yarumi_ui::MainWindow) {
                 "pages" => a.page_param(&id, v),
                 "board" => a.board_param(&id, v, done),
                 "radial" => a.radial_param(&id),
+                "source" => a.code_param(&id, v, &t),
                 "tool" => a.tool_param(&id, v, &t),
                 "dialog" => a.dialog_param(&id, v, &t, done),
                 "develop" => a.develop_param(&id, v, &t, done),

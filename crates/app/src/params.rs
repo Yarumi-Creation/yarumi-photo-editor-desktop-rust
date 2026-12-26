@@ -159,6 +159,14 @@ pub fn pad(id: &str, label: &str, picture: slint::Image, tall: f32) -> Param {
         ..new("pad", id, label)
     }
 }
+/// A picture that shows its pixels, each `times` as large.
+pub fn picture(id: &str, label: &str, picture: slint::Image, times: f32) -> Param {
+    Param {
+        picture,
+        value: times,
+        ..new("picture", id, label)
+    }
+}
 pub fn wheel(id: &str, label: &str, hue: f32, sat: f32) -> Param {
     Param {
         value: hue,

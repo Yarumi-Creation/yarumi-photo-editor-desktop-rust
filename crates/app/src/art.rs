@@ -1087,13 +1087,14 @@ impl App {
         };
         let ids = self.chosen();
         let Some(o) = ids.last().and_then(|i| b.art.get(*i)) else {
-            return (
-                "Object".into(),
-                vec![p::note(&format!(
+            return ("Object".into(), {
+                let mut v = vec![p::note(&format!(
                     "{} objects in this drawing. Click one to change it.",
                     b.art.walk().len()
-                ))],
-            );
+                ))];
+                self.icon_params(&mut v);
+                v
+            });
         };
         let title = match ids.len() {
             1 => o.label().to_string(),
@@ -1153,6 +1154,8 @@ impl App {
             v.push(p::button("add-stroke", "Add a stroke"));
         }
         self.effect_params(o, &mut v);
+        crate::deliver::params(&o.outputs, &self.open_groups, &mut v);
+        self.icon_params(&mut v);
         for (k, t) in o.attrs.iter().filter(|(k, _)| k.starts_with('<')) {
             v.push(p::note(&format!("{}: {t}", k.trim_matches(['<', '>']))));
         }
@@ -1324,6 +1327,20 @@ impl App {
             .then(|| p::from_hex(text))
             .flatten()
             .map(|c| self.to_doc(c));
+        if self.icon_param(id, v) {
+            return;
+        }
+        if id.starts_with("out") {
+            let Some(b) = self.board_open() else { return };
+            let Some(o) = self.chosen().last().and_then(|i| b.art.get(*i)) else {
+                return;
+            };
+            let mut list = o.outputs.clone();
+            if self.change_outputs(&mut list, id, v, text) {
+                self.put_outputs(list);
+            }
+            return;
+        }
         let Some(b) = self.board_open() else { return };
         let ids = self.chosen();
         let mut art = (*b.art).clone();

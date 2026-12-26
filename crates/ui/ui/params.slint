@@ -246,6 +246,8 @@ export component ParamLine inherits VerticalLayout {
     if p.kind == "picker": Picker { hue: p.value; sat: p.min; val: p.max; changed-to(h, s, v) => { App.param(root.scope, p.id, h, s + "," + v, false); } }
     if p.kind == "swatches": Swatches { scope: root.scope; p: root.p; }
     if p.kind == "pad": Pad { scope: root.scope; p: root.p; }
+    // Pixel for pixel, `value` times as large.
+    if p.kind == "picture": Image { height: p.picture.height * p.value * 1px; width: p.picture.width * p.value * 1px; source: p.picture; image-fit: fill; image-rendering: pixelated; accessible-role: image; accessible-label: p.label; }
     if p.kind == "wheel": Wheel { scope: root.scope; p: root.p; }
 }
 

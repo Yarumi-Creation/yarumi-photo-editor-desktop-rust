@@ -4,7 +4,7 @@ A SQLite 3 database. `application_id` is `0x5950484F` ("YPHO") and `user_version
 higher version.
 
 Version 2 added drawings (vector objects), the swatches, styles and symbols they share, artboards, and new settings of texts such as
-letters set differently, columns and OpenType features, live effects, patterns, and brushes and widths of strokes. Files of version 1 open as before, and a document that uses none of this is
+letters set differently, columns and OpenType features, live effects, patterns, brushes and widths of strokes, and what objects and artboards are exported as. Files of version 1 open as before, and a document that uses none of this is
 still written as version 1, so older programs can open it. Objects refer to swatches, styles and symbols by number and also keep
 what they look like, so a reader that ignores the shared list still shows them correctly.
 

@@ -26,6 +26,8 @@ pub struct Options<'a> {
     pub digits: usize,
     /// Keep the numbers of stars, corners and text next to their outlines, so that they stay editable here.
     pub editable: bool,
+    /// For the source editor: marks which object each element shows, and keeps live settings out of the way.
+    pub source: bool,
     /// Letters as outlines: the same everywhere, but no longer text.
     pub outlines: bool,
     /// Pictures for the layers that are not vectors; without it they are left out.
@@ -37,6 +39,7 @@ impl Default for Options<'_> {
         Self {
             digits: 3,
             editable: true,
+            source: false,
             outlines: false,
             pixels: None,
         }
@@ -340,6 +343,9 @@ impl Writer<'_> {
     /// Everything about an object but its outline and paint.
     fn open(&mut self, o: &Object, tag: &str) -> String {
         let mut s = tag.to_string();
+        if self.o.source && o.id != 0 {
+            let _ = write!(s, " data-yarumi-mark=\"{}\"", o.id);
+        }
         let given = o.attrs.iter().find(|(k, _)| k == "id").map(|(_, v)| v.clone());
         let named = given.clone().or((!o.name.is_empty()).then(|| o.name.clone()));
         if let Some(n) = named {
@@ -630,7 +636,7 @@ impl Writer<'_> {
     }
     fn object(&mut self, o: &Object) {
         const MOST: usize = 1 << 20;
-        if self.o.editable && !self.kept && Self::is_live(o) {
+        if self.o.editable && !self.o.source && !self.kept && Self::is_live(o) {
             let mut own = o.clone();
             super::strip(&mut own);
             let j = serde_json::to_string(&own).unwrap_or_default();
@@ -661,7 +667,7 @@ impl Writer<'_> {
             self.note("Live shapes, effects on outlines, brushes and uneven lines were written as plain paths");
             let scale = self.around.determinant().abs().sqrt();
             return match crate::pathfinder::plain(o, crate::pathfinder::Depth::Live, scale) {
-                Ok(p) => self.written(&p),
+                Ok(p) => self.written(&Object { id: o.id, ..p }),
                 Err(e) => self.note(format!("{}: {e}", if o.name.is_empty() { o.label() } else { &o.name })),
             };
         }

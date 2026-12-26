@@ -9,14 +9,15 @@ use crate::{TextSpec, text};
 use kurbo::{Affine, BezPath, Point, Rect, Shape as _};
 use roxmltree::Node;
 use std::collections::{BTreeMap, HashMap};
+use std::ops::Range;
 use std::rc::Rc;
 use std::str::FromStr;
 use std::sync::Arc;
 use svgtypes::{Align, AspectRatio, LengthUnit, SimplePathSegment};
 use yarumi_document::BlendMode;
 use yarumi_document::art::{
-    Art, Cap, Corner, CornerKind, Effect, Figure, Join, Kind, Look, MAX_DEPTH, Object, Page, Paint, Pen, Picture,
-    Place, Ramp, RampKind, Spread, Stop, Tile, What, from_base64,
+    Art, Cap, Corner, CornerKind, Effect, Figure, Join, Kind, Look, MAX_DEPTH, Object, ObjectId, Page, Paint, Pen,
+    Picture, Place, Ramp, RampKind, Spread, Stop, Tile, What, from_base64,
 };
 use yarumi_document::effects::{self, EffectKind};
 use yarumi_document::transform::Mat3;
@@ -59,6 +60,8 @@ pub struct Drawing {
     /// From the drawing's units to pixels.
     pub xform: Mat3,
     pub notes: Vec<Note>,
+    /// The bytes of the element each object was read from.
+    pub places: Vec<(ObjectId, Range<usize>)>,
 }
 
 const MAX_BYTES: u64 = 512 << 20;
@@ -174,6 +177,10 @@ struct Reader<'a, 'i> {
     count: usize,
     /// References being followed, against files that refer to themselves.
     open: Vec<roxmltree::NodeId>,
+    /// The elements that became objects, by where they start.
+    seen: HashMap<usize, Range<usize>>,
+    /// Inside clips, masks and patterns, whose parts are no objects of the drawing.
+    apart: usize,
 }
 
 struct Css<'a, 'i>(Node<'a, 'i>);
@@ -259,6 +266,8 @@ fn read_here(data: &[u8]) -> Result<Drawing, String> {
         notes: BTreeMap::new(),
         count: 0,
         open: Vec::new(),
+        seen: HashMap::new(),
+        apart: 0,
     };
     for n in doc.descendants().filter(|n| n.tag_name().name() == "style") {
         if n.text()
@@ -331,6 +340,11 @@ impl<'a, 'i> Reader<'a, 'i> {
         );
         let xform = crate::scene::mat(&place.as_coeffs());
         let mut art = Art::default();
+        /// Until objects have numbers, theirs tell where their element starts.
+        fn starting(o: &Object, out: &mut Vec<usize>) {
+            out.push(o.id as usize);
+            o.children().iter().for_each(|c| starting(c, out));
+        }
         /// Lengths of filters from the units of their element to pixels.
         fn pixels(o: &mut Object, around: f64) {
             let k = around * Affine::new(o.xform).determinant().abs().sqrt();
@@ -349,9 +363,16 @@ impl<'a, 'i> Reader<'a, 'i> {
             }
         }
         let k = place.determinant().abs().sqrt();
+        let mut places = Vec::new();
         for mut o in objects {
             pixels(&mut o, k);
+            let mut starts = Vec::new();
+            starting(&o, &mut starts);
             art.number(&mut o);
+            // Numbers are given in the same order.
+            let first = o.id;
+            let at = |(i, s): (usize, usize)| Some((first + i as ObjectId, self.seen.get(&s.checked_sub(1)?)?.clone()));
+            places.extend(starts.into_iter().enumerate().filter_map(at));
             art.objects.push(Arc::new(o));
         }
         let mut attrs: Vec<(String, String)> = ["width", "height", "viewBox", "preserveAspectRatio"]
@@ -380,6 +401,7 @@ impl<'a, 'i> Reader<'a, 'i> {
             height,
             xform,
             notes,
+            places,
         }
     }
 
@@ -621,6 +643,11 @@ impl<'a, 'i> Reader<'a, 'i> {
 
     fn child(&mut self, n: Node<'a, 'i>, a: &Around, out: &mut Vec<Object>) {
         let Some(mut o) = self.node(n, a) else { return };
+        if self.apart == 0 {
+            let r = n.range();
+            o.id = r.start as ObjectId + 1;
+            self.seen.insert(r.start, r);
+        }
         // Deeper than drawings may be nested: the group's contents move into the one around it.
         if a.depth + 4 >= MAX_DEPTH
             && let Kind::Group(c) = &mut o.kind
@@ -1066,11 +1093,13 @@ impl<'a, 'i> Reader<'a, 'i> {
                 continue;
             }
             self.open.push(t.id());
+            self.apart += 1;
             let g = if name == "mask" {
                 self.mask(t, a, box_of(o))
             } else {
                 self.clip(t, a, box_of(o))
             };
+            self.apart -= 1;
             self.open.pop();
             let Some(mut g) = g else { continue };
             g.xform = (back * Affine::new(g.xform)).as_coeffs();
@@ -1235,13 +1264,15 @@ impl<'a, 'i> Reader<'a, 'i> {
                 let Some(t) = self.target(n, v) else { return other(self) };
                 match t.tag_name().name() {
                     "linearGradient" | "radialGradient" => self.gradient(t, b, area, back),
-                    "pattern" => match self.pattern(t, b, area, back) {
-                        Some(p) => Some(p),
-                        None => {
+                    "pattern" => {
+                        self.apart += 1;
+                        let p = self.pattern(t, b, area, back);
+                        self.apart -= 1;
+                        if p.is_none() {
                             self.note(n, Level::LeftOut, "a pattern without a size or contents");
-                            other(self)
                         }
-                    },
+                        p.or_else(|| other(self))
+                    }
                     _ => other(self),
                 }
             }

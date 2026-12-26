@@ -159,7 +159,7 @@ fn free_title(boards: &[Artboard], from: &str) -> String {
         .unwrap_or_default()
 }
 /// A name that every system takes as a file.
-fn file_stem(name: &str) -> String {
+pub fn file_stem(name: &str) -> String {
     let t: String = name
         .chars()
         .map(|c| {
@@ -416,6 +416,7 @@ impl App {
                 h: 0.0,
                 bleed: 0.0,
                 safe: 0.0,
+                outputs: Vec::new(),
             });
             self.choose_sheet(None);
         }
@@ -539,6 +540,7 @@ impl App {
                 b.h / dpi * 25.4,
                 3.0 / 25.4 * dpi
             )));
+            crate::deliver::params(&b.outputs, &self.open_groups, &mut v);
             v.push(p::button("sheet-back", "Add a background"));
             v.push(p::button("sheet-duplicate", "Duplicate with its objects"));
             if i > 0 {
@@ -549,6 +551,7 @@ impl App {
             }
             v.push(p::button("sheet-delete", "Delete the artboard only"));
         }
+        self.icon_params(&mut v);
         v.push(p::title("All artboards"));
         v.push(p::button("sheet-arrange", "Arrange in rows…"));
         v.push(p::button("sheet-room", "Fit the canvas"));
@@ -559,6 +562,17 @@ impl App {
         self.dirty.panels = true;
         if id.starts_with("sheet-") {
             return self.sheet_command(id);
+        }
+        if self.icon_param(id, v) {
+            return;
+        }
+        if id.starts_with("out") {
+            let Some((i, b)) = self.chosen_sheet() else { return };
+            let mut list = b.outputs.clone();
+            if self.change_outputs(&mut list, id, v, text) {
+                self.edit_doc("Change what is exported", |d| d.boards[i].outputs = list);
+            }
+            return;
         }
         match id {
             "s-add" => {
@@ -604,6 +618,7 @@ impl App {
                 h,
                 bleed: 0.0,
                 safe: 0.0,
+                outputs: Vec::new(),
             });
             room(d)
         });
@@ -903,6 +918,7 @@ mod tests {
             h: 40.0,
             bleed: 0.0,
             safe: 0.0,
+            outputs: Vec::new(),
         }
     }
 
