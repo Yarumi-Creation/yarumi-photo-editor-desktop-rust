@@ -8,6 +8,7 @@ edition = "2024"
 repository = "https://github.com/Yarumi-Creation/yarumi-photo-editor-desktop-rust"
 rust-version = "1.92"
 publish = false
+license = "MIT"
 
 [workspace.dependencies]
 yarumi-document = { path = "crates/document" }

@@ -1,6 +1,6 @@
 # Contributing
 
-The project has no licence yet, so outside code cannot be accepted for now. Reports are welcome.
+Reports and code are welcome. Code you send is taken under the project's [MIT licence](LICENSE).
 
 **Reporting a problem**: say what you did, what happened and what you expected. Settings → About → *Save a diagnostic report* writes a text file
 with versions, graphics cards and the latest log lines. Read it before you attach it; it can contain file paths.

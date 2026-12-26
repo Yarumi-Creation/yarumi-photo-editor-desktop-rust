@@ -77,4 +77,4 @@ Nobody has used the program for daily work yet.
 | Linux x86_64 | yes | in CI on a virtual X11 screen; Wayland never | no |
 | macOS, Apple and Intel | yes | no | no |
 
-Packages are not signed. The licence is not chosen; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+Packages are not signed.

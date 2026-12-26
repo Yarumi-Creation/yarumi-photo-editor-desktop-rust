@@ -10,8 +10,7 @@ Name:           yarumi-photo
 Version:        @VERSION@
 Release:        1
 Summary:        Native photo editor and photo library
-# Yarumi Photo's own licence is not chosen yet (see THIRD_PARTY_NOTICES.md).
-License:        NOASSERTION
+License:        MIT
 URL:            https://github.com/Yarumi-Creation/yarumi-photo-editor-desktop-rust
 ExclusiveArch:  x86_64
 # Loaded at run time, so rpm does not see them.

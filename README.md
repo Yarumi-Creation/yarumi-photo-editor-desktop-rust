@@ -50,5 +50,6 @@ Pictures are drawn by the graphics card when there is one and by the processor o
 
 ## Licence
 
-**Not chosen yet.** Without one, all rights are reserved: you may read the code here, but there is no permission to reuse it. See
-[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for what the choice depends on.
+[MIT](LICENSE). The libraries inside keep their own licences; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+<a href="https://slint.dev"><img src="https://raw.githubusercontent.com/slint-ui/slint/master/logo/MadeWithSlint-logo-whitebg.png" width="128" alt="Made with Slint"></a>

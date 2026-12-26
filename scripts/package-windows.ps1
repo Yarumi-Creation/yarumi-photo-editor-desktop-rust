@@ -36,7 +36,7 @@ Copy-Item (Join-Path $root 'target\release\yarumi-photo-uninstall.exe') $out
 Copy-Item (Join-Path $root 'target\release\yarumi-photo-install.exe') $out
 python (Join-Path $root 'scripts/licenses.py')
 if ($LASTEXITCODE) { throw 'the licence list failed' }
-foreach ($f in 'README.md', 'CHANGELOG.md', 'THIRD_PARTY_NOTICES.md', 'THIRD_PARTY_LICENSES.html') { Copy-Item (Join-Path $root $f) $out }
+foreach ($f in 'LICENSE', 'README.md', 'CHANGELOG.md', 'THIRD_PARTY_NOTICES.md', 'THIRD_PARTY_LICENSES.html') { Copy-Item (Join-Path $root $f) $out }
 $version | Set-Content -Encoding ascii (Join-Path $out 'version.txt')
 
 if ($SignCert) {
@@ -67,7 +67,7 @@ if ($SignCert) {
 Yarumi Photo $version
 Run yarumi-photo.exe from here, or install it for your user from a terminal: .\yarumi-photo-install.exe  (--help for options)
 To keep settings and catalog inside this folder, make an empty file portable.txt next to yarumi-photo.exe.
-Licences: THIRD_PARTY_NOTICES.md and THIRD_PARTY_LICENSES.html.
+Licences: LICENSE, THIRD_PARTY_NOTICES.md and THIRD_PARTY_LICENSES.html.
 "@ | Set-Content -Encoding utf8 (Join-Path $out 'READ-ME-FIRST.txt')
 
 # The program must start with nothing but Windows' own libraries.

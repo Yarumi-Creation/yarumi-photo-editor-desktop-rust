@@ -6,8 +6,7 @@ pkgrel=1
 pkgdesc="Native photo editor and photo library"
 arch=('x86_64')
 url="https://github.com/Yarumi-Creation/yarumi-photo-editor-desktop-rust"
-# Yarumi Photo's own licence is not chosen yet (see THIRD_PARTY_NOTICES.md).
-license=('unknown')
+license=('MIT')
 depends=('glibc' 'gcc-libs' 'fontconfig' 'freetype2' 'libxkbcommon' 'wayland' 'libx11' 'libxcursor' 'libxi' 'hicolor-icon-theme')
 optdepends=('vulkan-icd-loader: drawing on the graphics card'
             'vulkan-driver: drawing on the graphics card'

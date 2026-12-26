@@ -1,9 +1,10 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- AppStream metadata (software centres, Flatpak). AppStream requires this file itself to be under a
-     permissive licence (CC0); no project_license is declared because Yarumi Photo's licence is not chosen yet. -->
+     permissive licence (CC0). -->
 <component type="desktop-application">
   <id>io.github.Yarumi_Creation.YarumiPhoto</id>
   <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
   <name>Yarumi Photo</name>
   <summary>Native photo editor and photo library</summary>
   <developer id="io.github.yarumi_creation">

@@ -1,5 +1,9 @@
 # Changes
 
+## Not released
+
+- Yarumi Photo is now under the MIT licence.
+
 ## 0.1.0
 
 The first version: Image Studio, Painting Studio (brushes, guides, pixel art, animation, comics, references, time-lapse), Develop, Library, Convert, merging, plugins, AI models you add yourself, installers and packages for

@@ -12,8 +12,8 @@ allow = [
     "BSL-1.0", "CC0-1.0", "Unicode-3.0", "MPL-2.0", "Unlicense", "bzip2-1.0.6", "IJG", "NCSA",
     # rawler; see THIRD_PARTY_NOTICES.md for what that asks of a distributor.
     "LGPL-2.1", "LGPL-2.1-only", "LGPL-2.1-or-later",
-    # Slint is offered under three licences; which one applies is the owner's decision.
-    "GPL-3.0-only", "GPL-3.0",
+    # Slint; see THIRD_PARTY_NOTICES.md.
+    "LicenseRef-Slint-Royalty-free-2.0",
 ]
 confidence-threshold = 0.9
 private = { ignore = true }
