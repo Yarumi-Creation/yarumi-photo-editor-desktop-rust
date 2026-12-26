@@ -4,6 +4,9 @@
 
 - Yarumi Photo is now under the MIT licence.
 - Vector Studio: a workspace for editable shapes, paths and text, and SVG files that open as real objects.
+- Vector Studio: editing points and handles, pencil, knife, scissors, gradients on the canvas, combining shapes (also with editable parts),
+  shape builder, outlining strokes.
+- Converting an SVG on Linux left text out when its font was missing; another font is used now.
 - Closed shapes could miss their last side when it was measured or selected.
 
 ## 0.1.0

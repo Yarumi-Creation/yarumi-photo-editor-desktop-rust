@@ -83,6 +83,9 @@ pub struct Object {
     #[serde(default = "normal", skip_serializing_if = "is_normal")]
     pub blend: BlendMode,
     pub kind: Kind,
+    /// Makes a group one shape out of what it holds, drawn with the group's own fills and strokes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub combine: Option<Combine>,
     /// Fills and strokes, bottom first.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub looks: Vec<Look>,
@@ -95,6 +98,16 @@ pub struct Object {
     /// SVG attributes without a meaning here, kept for writing them back.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub attrs: Vec<(String, String)>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Combine {
+    Unite,
+    Intersect,
+    /// The lowest without all above it.
+    Subtract,
+    /// Where an odd number of shapes lie.
+    Exclude,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -461,6 +474,7 @@ impl Object {
             opacity: 1.0,
             blend: BlendMode::Normal,
             kind,
+            combine: None,
             looks: Vec::new(),
             clip: None,
             mask: None,
@@ -469,6 +483,7 @@ impl Object {
     }
     pub fn label(&self) -> &'static str {
         match &self.kind {
+            Kind::Group(_) if self.combine.is_some() => "Combined shape",
             Kind::Group(_) => "Group",
             Kind::Shape(f) => f.label(),
             Kind::Text(_) => "Text",

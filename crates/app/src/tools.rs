@@ -46,6 +46,7 @@ macro_rules! t {
 pub const TOOLS: &[Tool] = &[
     t!("move" "Move" "V" "M 8 1.5 L 8 14.5 M 1.5 8 L 14.5 8 M 6 3.5 L 8 1.5 L 10 3.5 M 6 12.5 L 8 14.5 L 10 12.5 M 3.5 6 L 1.5 8 L 3.5 10 M 12.5 6 L 14.5 8 L 12.5 10" "Drag to move the selected layers. Arrow keys move by one pixel, with Shift by ten."),
     t!("arrow" "Select objects" "V" "M 4 2 L 4 13 L 7 10.2 L 9 14.5 L 10.8 13.7 L 8.9 9.5 L 12.8 9.2 Z" "Click an object, Shift adds, Ctrl reaches into groups, Alt+drag copies. Drag handles to scale, near a corner to turn."),
+    t!("node" "Edit points" "A" "M 3 2 L 3 11 L 5.5 8.8 L 9.5 8.6 Z M 10 11 L 13 11 L 13 14 L 10 14 Z M 11.5 11 Q 11.5 7 14.5 5" "Click a path, then drag points, handles or lines. Double-click a line to add a point, a point to round or sharpen it. Alt moves one handle or one corner alone."),
     t!("transform" "Transform" "" "M 3 3 L 13 3 L 13 13 L 3 13 Z M 1.5 1.5 L 4.5 1.5 L 4.5 4.5 L 1.5 4.5 Z M 11.5 11.5 L 14.5 11.5 L 14.5 14.5 L 11.5 14.5 Z" "Drag corners to scale, outside to rotate, Ctrl+corner to distort. Enter applies, Esc cancels."),
     t!("crop" "Crop" "C" "M 4 1 L 4 12 L 15 12 M 1 4 L 12 4 L 12 15" "Drag the frame, then press Enter. Esc cancels."),
     t!("straighten" "Straighten" "" "M 1.5 11 L 14.5 5 M 1.5 13.5 L 14.5 13.5" "Drag along something that should be level or upright."),
@@ -90,6 +91,10 @@ pub const TOOLS: &[Tool] = &[
     t!("spiral" "Spiral" "U" "M 8 8 Q 9.5 8 9.5 9.5 Q 9 11.5 7 11 Q 4.5 10 5 7.5 Q 6 4.5 9 4.7 Q 13 5.5 12.7 9.5 Q 12 14 7.5 14" "Drag from the centre."),
     t!("grid" "Grid" "U" "M 2 2 L 14 2 L 14 14 L 2 14 Z M 6 2 L 6 14 M 10 2 L 10 14 M 2 6 L 14 6 M 2 10 L 14 10" "Drag; the number of columns and rows stays editable."),
     t!("pen" "Pen" "P" "M 3 13 L 5 6 L 10 3 L 13 6 L 10 11 Z M 3 13 L 7.5 8.5 M 9 2 L 14 7" "Click for corners, drag for curves; click the first point to close, Enter to finish."),
+    t!("freehand" "Pencil" "N" "M 2 14 L 3 10.5 L 11.5 2 L 14 4.5 L 5.5 13 Z M 2 5 Q 4 1 6 4 Q 7 6 9 3" "Draw freely; the line becomes a path. End where you began to close it."),
+    t!("builder" "Shape builder" "M" "M 6 2 Q 10 2 10 6 Q 10 10 6 10 Q 2 10 2 6 Q 2 2 6 2 M 10 6 Q 14 6 14 10 Q 14 14 10 14 Q 6 14 6 10 M 7 7 L 9 9" "Choose overlapping objects, then drag across areas to join them. Alt removes them. Shift+click chooses more objects."),
+    t!("knife" "Knife" "K" "M 2 14 L 10 6 L 14 2 Q 14.5 6 11 9 L 7 11 M 10 6 L 12 8" "Drag across objects to cut them; Shift cuts straight. With nothing chosen it cuts everything on its way."),
+    t!("scissors" "Scissors" "K" "M 5 5 L 14 13 M 5 11 L 14 3 M 4 2 Q 6 2 6 4 Q 6 6 4 6 Q 2 6 2 4 Q 2 2 4 2 M 4 10 Q 6 10 6 12 Q 6 14 4 14 Q 2 14 2 12 Q 2 10 4 10" "Click an outline to cut it there."),
     t!("eyedropper" "Colour picker" "I" "M 2 14 L 3 11 L 8.5 5.5 L 10.5 7.5 L 5 13 Z M 8 4 L 12 8 M 10 6 L 12.5 2.5 Q 14 2 13.5 3.5 Z" "Click to pick the foreground colour, with Alt the background."),
     t!("sampler" "Colour samples" "I" "M 8 2 L 8 6 M 8 10 L 8 14 M 2 8 L 6 8 M 10 8 L 14 8 M 8 7 L 9 8 L 8 9 L 7 8 Z" "Click to watch a point in the Info panel (up to four); Alt+click removes it."),
     t!("guide" "Drawing guides" "" "M 1.5 8 L 14.5 2.5 M 1.5 8 L 14.5 13.5 M 1.5 8 L 14.5 8 M 10 4.4 L 10 11.6" "Drag the handles; Shift turns in steps. Add guides in the Guides panel of the Painting Studio."),
@@ -165,6 +170,7 @@ impl Painting {
 pub enum Drag {
     None,
     Objects(Box<crate::art::Grip>),
+    Nodes(Box<crate::nodes::NodeGrip>),
     /// Choosing the objects in an area.
     Area {
         from: P,
@@ -317,6 +323,7 @@ const OPTIONS: &[(&str, f32)] = &[
     ("arc-sweep", 270.0),
     ("arc-ends", 2.0),
     ("turns", 4.0),
+    ("free-smooth", 2.0),
     ("columns", 4.0),
     ("rows", 4.0),
 ];
@@ -462,7 +469,9 @@ const PAINT_TOOLS: &[&str] = &[
 /// Tools of the Vector Studio, and those that only make sense there.
 const VECTOR_TOOLS: &[&str] = &[
     "arrow",
+    "node",
     "pen",
+    "freehand",
     "line",
     "rect",
     "ellipse",
@@ -471,6 +480,10 @@ const VECTOR_TOOLS: &[&str] = &[
     "spiral",
     "grid",
     "text",
+    "gradient",
+    "builder",
+    "knife",
+    "scissors",
     "eyedropper",
     "measure",
     "crop",
@@ -478,7 +491,9 @@ const VECTOR_TOOLS: &[&str] = &[
     "zoom",
     "rotate-view",
 ];
-const VECTOR_ONLY: &[&str] = &["arrow", "arc", "spiral", "grid"];
+const VECTOR_ONLY: &[&str] = &[
+    "arrow", "node", "freehand", "builder", "knife", "scissors", "arc", "spiral", "grid",
+];
 
 /// Whether a tool can be used in a studio.
 pub fn fits(workspace: &str, id: &str) -> bool {
@@ -576,6 +591,10 @@ pub fn params(a: &App) -> Vec<Param> {
                 all(),
             ]);
         }
+        "gradient" if a.in_vector() => {
+            let kinds = ["Linear", "Radial", "Conic"];
+            v.push(p::choice("ramp-kind", "New ones", kinds, t.opt("ramp-kind") as usize));
+        }
         "gradient" => {
             v.push(p::choice("radial", "", ["Linear", "Radial"], t.opt("radial") as usize));
             v.push(p::toggle("clear", "Fade to transparent", t.on("clear")));
@@ -633,7 +652,32 @@ pub fn params(a: &App) -> Vec<Param> {
             p::toggle("scale-strokes", "Strokes and corners grow along", t.on("scale-strokes")),
             "Scaling an object also scales the width of its strokes and its corners",
         )),
-        "rect" | "ellipse" | "polygon" | "pen" | "line" | "arc" | "spiral" | "grid" => {
+        "node" if a.in_vector() => {
+            for (id, t) in [
+                ("node-corner", "Corner"),
+                ("node-smooth", "Smooth"),
+                ("node-mirror", "Mirrored"),
+                ("node-auto", "Automatic"),
+                ("node-add", "Add"),
+                ("node-delete", "Delete"),
+                ("node-cut", "Cut"),
+                ("node-join", "Join"),
+            ] {
+                v.push(p::button(id, t));
+            }
+        }
+        "rect" | "ellipse" | "polygon" | "pen" | "line" | "arc" | "spiral" | "grid" | "freehand" => {
+            if id == "freehand" {
+                v.push(p::slider(
+                    "free-smooth",
+                    "Smoothing",
+                    t.opt("free-smooth"),
+                    0.2,
+                    12.0,
+                    2.0,
+                    1,
+                ));
+            }
             if !["line", "spiral", "grid"].contains(&id) {
                 v.push(p::toggle("shape-fill", "Fill", t.on("shape-fill")));
             }
@@ -953,7 +997,7 @@ impl App {
         let cursor = match id {
             "hand" => "grab",
             "move" => "move",
-            "arrow" => "default",
+            "arrow" | "node" => "default",
             "text" => "text",
             _ => "crosshair",
         };
@@ -980,6 +1024,7 @@ impl App {
         let Some(b) = id.strip_prefix("b-") else {
             match id {
                 "apply" => return self.tool_apply(),
+                _ if id.starts_with("node-") => return self.path_command(id),
                 "cancel" => return self.tool_cancel_frame(),
                 "look" => {
                     let n = v as usize;
@@ -1099,6 +1144,8 @@ impl App {
                 }
                 "hand" => self.fit_view(),
                 "arrow" => self.object_double(p),
+                "node" => self.node_double(p),
+                "gradient" if self.in_vector() => self.ramp_double(p),
                 _ => {}
             },
             ("cancel", _) => {
@@ -1141,6 +1188,11 @@ impl App {
         let canvas = d.doc().canvas();
         match id.as_str() {
             "arrow" => self.object_down(p, shift, ctrl),
+            "node" => self.node_down(p, shift, ctrl),
+            "gradient" if vector => self.ramp_down(p),
+            "freehand" | "knife" => self.tool.drag = Drag::Path(vec![p]),
+            "scissors" => self.snip(p),
+            "builder" => self.build_down(p, shift),
             "text" if vector => self.draw_text(p),
             "rect" | "ellipse" | "polygon" | "line" | "arc" | "spiral" | "grid" if vector => {
                 self.tool.drag = Drag::New {
@@ -1304,7 +1356,9 @@ impl App {
     fn moved(&mut self, s: P, p: P, shift: bool, ctrl: bool, alt: bool) {
         let scale = self.scale;
         match &mut self.tool.drag {
+            Drag::None if self.tool.id == "builder" => drop(self.find_regions()),
             Drag::None => {}
+            Drag::Nodes(_) => self.node_drag(p, shift, alt),
             Drag::Objects(_) => self.object_drag(p, shift, alt),
             Drag::Area { to, .. } => *to = p,
             Drag::New { from, to, center } => {
@@ -1462,8 +1516,18 @@ impl App {
         match drag {
             Drag::Paint(pt) => self.end_stroke(*pt),
             Drag::Objects(g) => self.object_drop(&g),
+            Drag::Nodes(g) => self.node_drop(&g),
             Drag::Area { from, to } => {
-                if dist(from, to) >= self.reach(3.0) {
+                if dist(from, to) < self.reach(3.0) {
+                    // A click beside everything; dragging would have chosen points.
+                    if self.tool.id == "node" && !shift && self.pick_object(to, true).is_none() {
+                        self.choose_objects(Vec::new());
+                    }
+                    return;
+                }
+                if self.tool.id == "node" && !self.chosen().is_empty() {
+                    self.choose_nodes_in(from, to, shift);
+                } else {
                     self.choose_area(from, to, shift);
                 }
             }
@@ -1500,6 +1564,9 @@ impl App {
                 }
             }
             Drag::Path(v) => match self.tool.id.as_str() {
+                "freehand" => self.draw_free(&v),
+                "knife" => self.cut_with(&v, shift),
+                "builder" => self.build(&v, alt),
                 "quick-select" => {
                     let Some(pic) = self.source_picture() else { return };
                     let r = (self.tool.brush().size as f64 / 2.0 * 0.6).max(1.0);
@@ -3080,6 +3147,7 @@ impl App {
                 let r = self.tool.brush().size as f64 / 2.0 * d.view.zoom / self.scale;
                 v.iter().step_by(4).for_each(|p| circle(&mut o, at(*p), r));
             }
+            Drag::Path(_) if id == "builder" => {}
             Drag::Path(v) => path(&mut o, v, false),
             _ => {}
         }

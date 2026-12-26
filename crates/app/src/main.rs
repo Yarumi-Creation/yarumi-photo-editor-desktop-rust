@@ -19,6 +19,7 @@ mod jobs;
 mod lapse;
 mod library;
 mod merge;
+mod nodes;
 mod paint;
 mod panels;
 mod params;

@@ -19,6 +19,29 @@ Click chooses, Shift adds, Ctrl reaches into groups, a double click enters a gro
 choose an area. Drag the frame's handles to scale and just outside a corner to turn; Shift keeps proportions or steps, Alt works from
 the middle, and Alt while moving makes a copy. The usual keys for copy, paste, group, duplicate, delete and order work on objects here.
 
+## Points and lines
+
+**Edit points** (A) shows the points of the chosen paths. Drag points, handles or the line itself; drag on empty ground to choose
+several. Double-click a line to add a point, a point to round or sharpen it, and a rectangle or a letter to turn it into a path. Alt
+moves one handle by itself. The round grips in a rectangle's corners set its corners, with Alt only one. The **Path** menu makes
+points smooth, mirrored, automatic or sharp, adds, removes, cuts and joins them, and simplifies a path to within half a pixel.
+
+**Pencil** (N) turns a free line into a path with few points. **Scissors** cut an outline where it is clicked, the **Knife** cuts shapes
+along a line. **Gradient** (G) sets the colours' direction on the object: drag the ends, the side of a radial one, or a colour between
+them; double-click the line to add a colour.
+
+## Combining
+
+**Path** unites, subtracts, intersects or excludes the chosen shapes, divides them into areas, removes what is hidden, or crops. The
+result takes the look of the top object, when subtracting that of the lowest. **Combine and keep the parts** makes the same shape from
+objects that stay editable: a double click goes to the parts, the panel changes the operation, Ungroup sets them free. **Shape builder**
+(M) joins areas by dragging across them; with Alt it removes them.
+
+The geometry comes from [linesweeper](https://github.com/jneem/linesweeper) and keeps curves as curves. Outlines are
+compared with a tolerance of a billionth of the drawing's size; pieces thinner than a hundred-thousandth of it are dropped, as curves that
+nearly coincide leave such slivers. Strokes that become shapes, and the pencil, are approximations: see the
+tolerances in `vector::geometry` and `vector::nodes`.
+
 ## SVG
 
 Opening an SVG makes a drawing of real objects. Whatever is left out or changed is listed when it opens, with the line in the file.

@@ -1,9 +1,12 @@
 //! Editable text and shape layers. Both become outlines (`kurbo` paths), which are filled by the document's own
 //! antialiased polygon code, so they stay sharp under any transform.
 
+pub mod combine;
 pub mod comic;
 pub mod geometry;
 pub use kurbo;
+pub mod nodes;
+pub mod pathfinder;
 pub mod scene;
 pub mod shape;
 pub mod svg;

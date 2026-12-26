@@ -12,11 +12,62 @@ use yarumi_document::layer::Source;
 use yarumi_document::transform::Mat3;
 use yarumi_document::{Layer, LayerKind, Raster, TileMap};
 
+/// The library stands on fonts like Arial and Times New Roman and leaves text out where these are missing. Name
+/// installed ones instead.
+fn name_generics(db: &mut usvg::fontdb::Database) {
+    use usvg::fontdb::{Database, Family, Query, Style, Weight};
+    type Set = fn(&mut Database, String);
+    let all: [(Family, &[&str], Set); 5] = [
+        (
+            Family::Serif,
+            &["Liberation Serif", "Noto Serif", "DejaVu Serif"],
+            Database::set_serif_family,
+        ),
+        (
+            Family::SansSerif,
+            &["Liberation Sans", "Noto Sans", "DejaVu Sans"],
+            Database::set_sans_serif_family,
+        ),
+        (
+            Family::Monospace,
+            &["Liberation Mono", "Noto Sans Mono", "DejaVu Sans Mono"],
+            Database::set_monospace_family,
+        ),
+        (Family::Cursive, &[], Database::set_cursive_family),
+        (Family::Fantasy, &[], Database::set_fantasy_family),
+    ];
+    for (family, names, set) in all {
+        let has = |f| {
+            let families = &[f];
+            db.query(&Query {
+                families,
+                ..Default::default()
+            })
+            .is_some()
+        };
+        if has(family) {
+            continue;
+        }
+        let known = names.iter().find(|n| has(Family::Name(n))).map(|n| n.to_string());
+        let any = || {
+            let plain = |f: &&usvg::fontdb::FaceInfo| {
+                f.style == Style::Normal && f.weight == Weight::NORMAL && f.monospaced == (family == Family::Monospace)
+            };
+            let f = db.faces().find(plain).or(db.faces().next())?;
+            Some(f.families.first()?.0.clone())
+        };
+        if let Some(name) = known.or_else(any) {
+            set(db, name);
+        }
+    }
+}
+
 /// External files named inside an SVG are never opened.
 fn trusted_only() -> usvg::Options<'static> {
     static DB: LazyLock<Arc<usvg::fontdb::Database>> = LazyLock::new(|| {
         let mut db = usvg::fontdb::Database::new();
         db.load_system_fonts();
+        name_generics(&mut db);
         Arc::new(db)
     });
     usvg::Options {
@@ -69,4 +120,45 @@ pub fn layer(name: &str, art: Art, xform: Mat3) -> Layer {
             tiles: TileMap::default(),
         },
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use usvg::fontdb::{Database, Family, Query};
+
+    #[test]
+    fn some_font_is_always_found() {
+        let mut all = Database::new();
+        all.load_system_fonts();
+        // As on a computer that has none of the usual fonts.
+        let odd = ["Arial", "Times New Roman", "Courier New", "Comic Sans MS", "Impact"];
+        let Some(f) = all
+            .faces()
+            .find(|f| !f.families.iter().any(|n| odd.contains(&&n.0[..])))
+        else {
+            println!("SKIPPED: no fonts here");
+            return;
+        };
+        let mut db = Database::new();
+        db.load_font_source(f.source.clone());
+        name_generics(&mut db);
+        for family in [
+            Family::Serif,
+            Family::SansSerif,
+            Family::Monospace,
+            Family::Cursive,
+            Family::Fantasy,
+        ] {
+            let families = &[family];
+            let q = Query {
+                families,
+                weight: f.weight,
+                style: f.style,
+                stretch: f.stretch,
+            };
+            assert!(db.query(&q).is_some(), "{family:?}");
+        }
+        name_generics(&mut Database::new());
+    }
 }

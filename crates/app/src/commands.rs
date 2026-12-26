@@ -179,11 +179,45 @@ pub const COMMANDS: &[Cmd] = cmds! {
         "vec-path" "Convert to paths" "Ctrl+Shift+O" Objects
         "vec-clip" "Clip with the top object" "" Objects
         "vec-unclip" "Release the clipping" "" Objects
+        "vec-expand" "Outline strokes" "" Objects
+        "" "" "" Nothing
+        "vec-same-look" "Choose all that look the same" "" Objects
+        "vec-same-fill" "Choose all with this fill" "" Objects
+        "vec-same-stroke" "Choose all with this stroke" "" Objects
+        "vec-same-kind" "Choose all of this kind" "" Objects
         "" "" "" Nothing
         "vec-lock" "Lock objects" "Ctrl+2" Objects
         "vec-unlock" "Unlock all objects" "Ctrl+Alt+2" Drawing
         "vec-hide" "Hide objects" "Ctrl+3" Objects
         "vec-show" "Show all objects" "Ctrl+Alt+3" Drawing
+    }
+    "Path" {
+        "vec-unite" "Unite" "" Objects
+        "vec-subtract" "Subtract from the lowest" "" Objects
+        "vec-intersect" "Keep the overlap" "" Objects
+        "vec-exclude" "Remove the overlap" "" Objects
+        "vec-live" "Combine and keep the parts" "" Objects
+        "" "" "" Nothing
+        "vec-divide" "Divide into areas" "" Objects
+        "vec-trim" "Remove what is hidden" "" Objects
+        "vec-merge" "Remove hidden and merge equal" "" Objects
+        "vec-crop" "Crop with the top object" "" Objects
+        "vec-compound" "Join as one path" "" Objects
+        "vec-release" "Take path apart" "" Objects
+        "" "" "" Nothing
+        "node-corner" "Corner points" "" Objects
+        "node-smooth" "Smooth points" "" Objects
+        "node-mirror" "Mirrored points" "" Objects
+        "node-auto" "Automatic points" "" Objects
+        "node-sharp" "Remove handles" "" Objects
+        "node-add" "Add points between" "" Objects
+        "node-delete" "Delete points" "" Objects
+        "" "" "" Nothing
+        "node-cut" "Cut at points" "" Objects
+        "node-join" "Join ends" "Ctrl+Alt+J" Objects
+        "node-close" "Close or open path" "" Objects
+        "node-reverse" "Reverse direction" "" Objects
+        "node-simplify" "Simplify" "" Objects
     }
     "Select" {
         "select-all" "All" "Ctrl+A" Doc
@@ -656,7 +690,9 @@ impl App {
             fit.find(|c| !shared(c))
         };
         if let Some(c) = c {
-            let id = c.id;
+            // While editing points the Delete key is about those.
+            let points = c.id == "vec-delete" && self.tool.id == "node" && self.takes("clear");
+            let id = if points { "clear" } else { c.id };
             self.command(id);
             return true;
         }
@@ -772,7 +808,7 @@ impl App {
         if self.takes(id) {
             return self.edit_objects(id);
         }
-        if id.starts_with("vec-") {
+        if id.starts_with("vec-") || id.starts_with("node-") {
             return self.vector_command(id);
         }
         let layer = self.d().and_then(Doc::active);

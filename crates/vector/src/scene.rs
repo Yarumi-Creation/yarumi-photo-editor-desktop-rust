@@ -176,7 +176,7 @@ impl Maker<'_> {
         let none = Rect::new(0, 0, 0, 0);
         let mut area = none;
         let body = match &o.kind {
-            Kind::Group(c) => {
+            Kind::Group(c) if o.combine.is_none() => {
                 let before = match old.map(|n| &n.body) {
                     Some(Body::Group(v)) => &v[..],
                     _ => &[],

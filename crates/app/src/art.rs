@@ -8,8 +8,8 @@ use crate::state::{App, Doc};
 use crate::tools::{self, Drag, dist, drag_frame, hit};
 use std::sync::Arc;
 use yarumi_document::art::{
-    Anchor, ArcEnds, Art, Cap, Contour, Corner, CornerKind, Figure, Join, Joint, Kind, Look, Object, ObjectId, Paint,
-    Pen, Place, Ramp, RampKind, Side, Stop,
+    Anchor, ArcEnds, Art, Cap, Combine, Contour, Corner, CornerKind, Figure, Join, Joint, Kind, Look, Object, ObjectId,
+    Paint, Pen, Place, Ramp, RampKind, Side, Stop,
 };
 use yarumi_document::transform::Mat3;
 use yarumi_document::{BlendMode, ColorSpace, Command, Layer, LayerId, LayerKind};
@@ -25,6 +25,7 @@ type P = (f64, f64);
 pub struct State {
     /// Copied objects, and the same as the SVG text that is on the clipboard.
     clip: Option<(Vec<Arc<Object>>, ColorSpace, String)>,
+    pub regions: Option<crate::nodes::Regions>,
 }
 
 /// A drawing that can be worked on.
@@ -49,14 +50,14 @@ impl Board {
             m,
         })
     }
-    fn to_art(&self, q: P) -> P {
+    pub fn to_art(&self, q: P) -> P {
         self.back.apply(q.0, q.1)
     }
-    fn to_canvas(&self, q: P) -> P {
+    pub fn to_canvas(&self, q: P) -> P {
         self.m.apply(q.0, q.1)
     }
     /// Pixels to one unit of the drawing.
-    fn zoom(&self) -> f64 {
+    pub fn zoom(&self) -> f64 {
         let m = &self.m.0;
         (m[0] * m[4] - m[1] * m[3]).abs().sqrt().max(1e-9)
     }
@@ -173,7 +174,10 @@ fn in_area(o: &Object, m: &Mat3, r: &Rect) -> bool {
         return false;
     }
     let m = m.then_after(&yarumi_vector::scene::mat(&o.xform));
-    if let Kind::Group(c) = &o.kind {
+    // What is combined is seen as one shape.
+    if let Kind::Group(c) = &o.kind
+        && o.combine.is_none()
+    {
         return c.iter().any(|c| in_area(c, &m, r));
     }
     let Some(path) = geometry::path(o) else { return false };
@@ -202,7 +206,8 @@ fn in_area(o: &Object, m: &Mat3, r: &Rect) -> bool {
         return true;
     }
     // The area may lie wholly inside something filled.
-    let filled = !matches!(o.kind, Kind::Shape(_)) || o.looks.iter().any(|l| l.on && l.pen().is_none());
+    let filled =
+        !matches!(o.kind, Kind::Shape(_) | Kind::Group(_)) || o.looks.iter().any(|l| l.on && l.pen().is_none());
     filled
         && m.inverse()
             .is_some_and(|b| path.contains(Point::from(b.apply(r.x0, r.y0))))
@@ -279,6 +284,12 @@ const CORNERS: [(&str, CornerKind); 3] = [
     ("Cut off", CornerKind::Chamfer),
     ("Rounded inwards", CornerKind::Inverted),
 ];
+const COMBINE: [(&str, Combine); 4] = [
+    ("United", Combine::Unite),
+    ("Only where all overlap", Combine::Intersect),
+    ("Lowest without the others", Combine::Subtract),
+    ("Without overlaps", Combine::Exclude),
+];
 const CAPS: [(&str, Cap); 3] = [("Flat", Cap::Butt), ("Round", Cap::Round), ("Square", Cap::Square)];
 const JOINS: [(&str, Join); 3] = [
     ("Pointed", Join::Miter),
@@ -325,7 +336,7 @@ impl App {
         Board::of(self.d()?.layer()?)
     }
     /// The same if it may be changed; says why not.
-    fn board_open(&mut self) -> Option<Board> {
+    pub fn board_open(&mut self) -> Option<Board> {
         let l = self.d()?.layer()?;
         if l.locked && Board::of(l).is_some() {
             let t = format!("The layer \"{}\" is locked", l.name);
@@ -339,6 +350,7 @@ impl App {
     }
     pub fn choose_objects(&mut self, ids: Vec<ObjectId>) {
         if let Some(d) = self.dm() {
+            d.nodes.retain(|n| ids.contains(&n.0));
             d.objects = ids;
         }
         self.dirty.panels = true;
@@ -361,7 +373,11 @@ impl App {
         self.dirty.overlay = true;
     }
     /// Change the chosen objects in one step. `f` returns what is chosen afterwards.
-    fn change_objects(&mut self, name: &str, f: impl FnOnce(&mut Art, &[ObjectId]) -> Result<Vec<ObjectId>, String>) {
+    pub fn change_objects(
+        &mut self,
+        name: &str,
+        f: impl FnOnce(&mut Art, &[ObjectId]) -> Result<Vec<ObjectId>, String>,
+    ) {
         let Some(b) = self.board_open() else { return };
         let mut art = (*b.art).clone();
         match f(&mut art, &self.chosen()) {
@@ -456,7 +472,7 @@ impl App {
         })
     }
     /// What a click means: the group as a whole, or a part of it once it was entered.
-    fn pick_object(&mut self, at: P, deep: bool) -> Option<ObjectId> {
+    pub fn pick_object(&mut self, at: P, deep: bool) -> Option<ObjectId> {
         let found = self.trail_at(at);
         let d = self.dm()?;
         let Some((layer, trail)) = found else {
@@ -614,7 +630,9 @@ impl App {
         let Some(d) = self.dm().filter(|_| !busy) else {
             return false;
         };
-        if let Some(g) = d.inside.take() {
+        if !d.nodes.is_empty() {
+            d.nodes.clear();
+        } else if let Some(g) = d.inside.take() {
             d.inside = Board::of(d.layer().unwrap_or(&d.doc().layers[0]))
                 .and_then(|b| b.art.trail(g).iter().rev().nth(1).map(|o| o.id));
             d.objects = vec![g];
@@ -682,7 +700,11 @@ impl App {
                 },
             })
             .collect();
-        let mut o = Object::new(Kind::Shape(Figure::Path(vec![Contour { nodes, closed }])));
+        self.draw_contour(Contour { nodes, closed });
+    }
+    pub fn draw_contour(&mut self, c: Contour) {
+        let closed = c.closed;
+        let mut o = Object::new(Kind::Shape(Figure::Path(vec![c])));
         o.looks = self.new_looks(!closed);
         self.add_object(o);
     }
@@ -773,6 +795,7 @@ impl App {
                 trace(out, o, &around(*id), &mut budget);
             }
         }
+        self.node_overlay(d, &b, out, faint);
         if self.tool.id == "arrow"
             && let Some((b, q)) = self.object_frame()
         {
@@ -985,7 +1008,13 @@ impl App {
             BlendMode::ALL.iter().map(|m| m.label()),
             BlendMode::ALL.iter().position(|m| *m == o.blend).unwrap_or(0),
         ));
-        if !matches!(o.kind, Kind::Group(_) | Kind::Picture(_)) {
+        if let Some(c) = o.combine {
+            v.insert(0, choose("combine", "Combine", &COMBINE, c));
+            v.push(p::note(
+                "Double-click the shape to change its parts. Ungroup sets them free; Convert to paths makes one path.",
+            ));
+        }
+        if o.combine.is_some() || !matches!(o.kind, Kind::Group(_) | Kind::Picture(_)) {
             for (i, l) in o.looks.iter().enumerate().rev() {
                 self.look_params(i, l, o.looks.len(), &mut v);
             }
@@ -1039,7 +1068,11 @@ impl App {
             }
             Kind::Shape(Figure::Path(c)) => {
                 let n: usize = c.iter().map(|c| c.nodes.len()).sum();
-                v.push(p::note(&format!("{} parts with {n} points", c.len())));
+                v.push(p::note(&if c.len() == 1 {
+                    format!("{n} points")
+                } else {
+                    format!("{} parts with {n} points", c.len())
+                }));
             }
             Kind::Text(_) => {
                 if let Some(t) = geometry::text_of(o) {
@@ -1218,6 +1251,11 @@ impl App {
                 self.copy_objects();
                 self.vector_command("vec-delete");
             }
+            "clear" if self.at_nodes() => self.path_command("node-delete"),
+            // One press too many must not take the whole object.
+            "clear" if self.tool.id == "node" => {
+                self.say("No points are chosen. The Select tool deletes whole objects")
+            }
             "clear" => self.vector_command("vec-delete"),
             "deselect" => self.choose_objects(Vec::new()),
             "paste" => self.paste_objects(),
@@ -1319,6 +1357,10 @@ impl App {
     }
 
     pub fn nudge_objects(&mut self, dx: i32, dy: i32) -> bool {
+        if self.at_nodes() {
+            self.nudge_nodes(dx, dy);
+            return true;
+        }
         let Some(b) = self
             .board_here()
             .filter(|_| self.in_vector() && !self.chosen().is_empty())
@@ -1500,7 +1542,7 @@ impl App {
                 }
                 Ok(ids.to_vec())
             }),
-            _ => tracing::error!("command {id} is not connected"),
+            _ => self.path_command(id),
         }
     }
 
@@ -1595,6 +1637,7 @@ fn set_object(
     match id {
         "opacity" => o.opacity = v / 100.0,
         "blend" => o.blend = BlendMode::ALL[(v as usize).min(BlendMode::ALL.len() - 1)],
+        "combine" if o.combine.is_some() => o.combine = Some(chosen(&COMBINE, v)),
         "add-fill" => {
             let paint = new
                 .first()

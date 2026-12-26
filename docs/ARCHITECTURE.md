@@ -32,7 +32,8 @@ Effects work the same way.
 `document::art` is the vector model: a tree of objects, each with a transform, its figure, path, text or group, and a list of fills and
 strokes. A drawing is a derived layer whose recipe holds that tree, so history, blending, masks, saving and export needed nothing new.
 `vector::scene` renders the tree to tiles, `vector::geometry` does the measuring and transforming, and `vector::svg` reads and writes.
-The tree is checked and repaired when a file is opened. The application side is in `art`.
+`vector::combine` joins areas (with linesweeper), `vector::pathfinder` makes objects from that, and `vector::nodes` edits points.
+The tree is checked and repaired when a file is opened. The application side is in `art` and `nodes`.
 
 ## Painting
 

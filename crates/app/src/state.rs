@@ -15,7 +15,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use yarumi_document::art::ObjectId;
+use yarumi_document::art::{Figure, Kind, ObjectId};
 use yarumi_document::{ColorSpace, Command, Document, Editor, Layer, LayerId, LayerKind, Plane};
 use yarumi_formats::color::{Converter, Named, Rendering};
 use yarumi_gpu::software::SoftwareCanvas;
@@ -80,6 +80,8 @@ pub struct Doc {
     pub folded: HashSet<LayerId>,
     /// Chosen objects of the active layer's drawing, the last one leading.
     pub objects: Vec<ObjectId>,
+    /// Chosen points of the chosen paths.
+    pub nodes: Vec<crate::nodes::NodeId>,
     /// The group whose parts are being worked on.
     pub inside: Option<ObjectId>,
     /// Groups opened in the Objects panel.
@@ -144,6 +146,14 @@ impl Doc {
         });
         let has = |i: &ObjectId| art.as_ref().is_some_and(|a| a.get(*i).is_some());
         self.objects.retain(has);
+        let objects = &self.objects;
+        self.nodes.retain(|n| {
+            let o = art.as_ref().filter(|_| objects.contains(&n.0)).and_then(|a| a.get(n.0));
+            o.is_some_and(|o| match &o.kind {
+                Kind::Shape(Figure::Path(c)) => c.get(n.1).is_some_and(|c| n.2 < c.nodes.len()),
+                _ => false,
+            })
+        });
         self.inside = self.inside.filter(has);
         if self.layer().is_none_or(|l| l.mask.is_none()) {
             self.mask_active = false;
@@ -429,6 +439,7 @@ impl App {
             mask_active: false,
             folded: HashSet::new(),
             objects: Vec::new(),
+            nodes: Vec::new(),
             inside: None,
             unfolded: HashSet::new(),
             guides: Vec::new(),

@@ -272,10 +272,10 @@ pub fn text_of(o: &Object) -> Option<TextSpec> {
     }
 }
 
-/// The outline of one object in its own coordinates; for pictures their box, for groups nothing.
+/// The outline of one object in its own coordinates; for pictures their box, for plain groups nothing.
 pub fn path(o: &Object) -> Option<BezPath> {
     match &o.kind {
-        Kind::Group(_) => None,
+        Kind::Group(c) => o.combine.map(|how| crate::combine::live(c, how)),
         Kind::Shape(f) => Some(figure_path(f)),
         Kind::Text(_) => text_of(o).map(|s| text::outlines(&s).path),
         Kind::Picture(p) => Some(rect(p.w, p.h, &Default::default())),
@@ -325,7 +325,7 @@ pub fn bounds(o: &Object, m: Affine) -> Option<Rect> {
     let m = m * affine(&o.xform);
     let join = |a: Option<Rect>, b: Rect| Some(a.map_or(b, |a| a.union(b)));
     match &o.kind {
-        Kind::Group(c) => c.iter().filter_map(|c| bounds(c, m)).fold(None, join),
+        Kind::Group(c) if o.combine.is_none() => c.iter().filter_map(|c| bounds(c, m)).fold(None, join),
         _ => {
             let p = path(o)?;
             (!p.is_empty())
@@ -508,12 +508,12 @@ fn touches(o: &Object, at: Point, near: f64) -> bool {
         return false;
     }
     match &o.kind {
-        Kind::Group(c) => c.iter().any(|c| c.visible && touches(c, q, near)),
+        Kind::Group(c) if o.combine.is_none() => c.iter().any(|c| c.visible && touches(c, q, near)),
         Kind::Picture(p) => (0.0..=p.w).contains(&q.x) && (0.0..=p.h).contains(&q.y),
         // Letters are thin; their box is what one aims at.
         Kind::Text(_) => path(o).is_some_and(|p| !p.is_empty() && p.bounding_box().inflate(near, near).contains(q)),
-        Kind::Shape(f) => {
-            let p = figure_path(f);
+        Kind::Shape(_) | Kind::Group(_) => {
+            let p = path(o).unwrap_or_default();
             let filled = o.looks.iter().any(|l| l.on && l.pen().is_none());
             let pen = o.looks.iter().filter(|l| l.on).filter_map(|l| l.pen());
             let reach = pen.map(|p| p.width / 2.0).fold(0.0, f64::max) + near;
@@ -523,6 +523,11 @@ fn touches(o: &Object, at: Point, near: f64) -> bool {
             filled && inside(&p, q, evenodd(o))
                 || p.segments()
                     .any(|s| s.nearest(q, near * 0.1).distance_sq <= reach * reach)
+                // The parts of a combined shape can be taken by their outlines, also where nothing is drawn.
+                || o.children().iter().any(|c| {
+                    let p = affine(&c.xform) * path(c).unwrap_or_default();
+                    p.segments().any(|s| s.nearest(q, near * 0.1).distance_sq <= near * near)
+                })
         }
     }
 }
@@ -539,7 +544,7 @@ fn covers(o: &Object, at: Point) -> bool {
     }
     let q = m.inverse() * at;
     match &o.kind {
-        Kind::Group(c) => c.iter().any(|c| covers(c, q)),
+        Kind::Group(c) if o.combine.is_none() => c.iter().any(|c| covers(c, q)),
         _ => path(o).is_some_and(|p| inside(&p, q, evenodd(o))),
     }
 }
@@ -556,6 +561,9 @@ pub fn hit(a: &Art, at: Point, near: f64) -> Vec<ObjectId> {
             if let Kind::Group(c) = &o.kind
                 && !go(c, m.inverse() * at, near / m.determinant().abs().sqrt(), out)
             {
+                if o.combine.is_some() {
+                    return true;
+                }
                 // Only locked objects of the group are here.
                 out.pop();
                 continue;
@@ -569,13 +577,15 @@ pub fn hit(a: &Art, at: Point, near: f64) -> Vec<ObjectId> {
     out
 }
 
-/// Turn a figure or text into a free path. Its looks stay.
+/// Turn a figure, text or combined shape into a free path. Its looks stay.
 pub fn to_path(o: &mut Object) -> bool {
-    if matches!(o.kind, Kind::Shape(Figure::Path(_)) | Kind::Picture(_) | Kind::Group(_)) {
+    let plain = matches!(o.kind, Kind::Group(_)) && o.combine.is_none();
+    if plain || matches!(o.kind, Kind::Shape(Figure::Path(_)) | Kind::Picture(_)) {
         return false;
     }
     let Some(p) = path(o) else { return false };
     o.kind = Kind::Shape(Figure::Path(contours(&p)));
+    o.combine = None;
     true
 }
 

@@ -414,7 +414,9 @@ impl Writer<'_> {
 
     fn outlines(&mut self, o: &Object, m: Affine) {
         let m = m * Affine::new(o.xform);
-        if let Kind::Group(c) = &o.kind {
+        if let Kind::Group(c) = &o.kind
+            && o.combine.is_none()
+        {
             return c.iter().for_each(|c| self.outlines(c, m));
         }
         let Some(p) = geometry::path(o) else { return };
@@ -428,6 +430,12 @@ impl Writer<'_> {
     }
 
     fn object(&mut self, o: &Object) {
+        if o.combine.is_some() {
+            self.note("Live combined shapes became plain paths");
+            let mut p = o.clone();
+            geometry::to_path(&mut p);
+            return self.object(&p);
+        }
         let m = Affine::new(o.xform);
         if let Kind::Group(c) = &o.kind {
             let tag = if o.attrs.iter().any(|(k, _)| k == "href") {
@@ -826,13 +834,14 @@ fn merge(g: &mut Object, o: Object) {
 fn bend(o: &Object, m: &Mat3) -> Vec<Object> {
     let m = m.then_after(&crate::scene::mat(&o.xform));
     match &o.kind {
-        Kind::Group(c) if o.visible => c.iter().flat_map(|c| bend(c, &m)).collect(),
-        Kind::Group(_) | Kind::Picture(_) => Vec::new(),
+        Kind::Group(c) if o.visible && o.combine.is_none() => c.iter().flat_map(|c| bend(c, &m)).collect(),
+        Kind::Picture(_) => Vec::new(),
         _ => {
             let Some(p) = geometry::path(o) else { return Vec::new() };
             let mut out = o.clone();
             out.xform = yarumi_document::art::STILL;
             out.kind = Kind::Shape(Figure::Path(geometry::contours(&crate::moved(&p, &m))));
+            out.combine = None;
             let k = (m.0[0] * m.0[4] - m.0[1] * m.0[3]).abs().sqrt();
             for l in &mut out.looks {
                 if let Place::Stroke(p) = &mut l.place {

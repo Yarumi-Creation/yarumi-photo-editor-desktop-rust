@@ -19,6 +19,8 @@ serde.workspace = true
 serde_json.workspace = true
 simplecss.workspace = true
 svgtypes.workspace = true
+linesweeper.workspace = true
+tracing.workspace = true
 
 [lints]
 workspace = true
